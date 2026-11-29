@@ -10,6 +10,16 @@ published as a [release](https://github.com/TecN01R/wolkaraforever/releases) nam
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
+## 2026-11-29
+
+### Removed
+
+- **iOS Game Mode, while it is under test.** It raised the memory limit to 8 GiB while the game
+  was on screen, but the limit falls back to 6 GiB as soon as the app leaves the screen, and iOS
+  ended the game on an app switch when it was using more than that (seen once on the Duo, from
+  its jetsam report). Without Game Mode the limit is 6 GiB at all times. Whether that trades app
+  switch endings for endings in busy scenes is not known yet.
+
 ## 2026-11-26
 
 ### Added
@@ -96,7 +106,8 @@ correctness.
 - **One-step pairing.** `duo/push_pairing.sh` creates the Remote Pairing record over USB (no
   prompt) and copies it into the app. *Tested.*
 - **iOS Game Mode.** The app declares Game Mode; with it, iOS raises the memory limit from 6 GiB
-  to 8 GiB while the game is on screen. *Measured on the Duo.*
+  to 8 GiB while the game is on screen. *Measured on the Duo.* (Removed 2026-11-29 while it is under
+  test; see above.)
 - **Quality render profile on the iPhone Duo.** The game gets the screen's native scale (2.81,
   2670 × 1878), so the interface is drawn pixel for pixel; the game's Render Scale lowers the 3D
   world. *Tested on the Duo.*
