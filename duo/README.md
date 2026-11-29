@@ -58,15 +58,17 @@ the iPhone Duo. Everything below serves one of them.
   number beside Render Scale is the 3D size (for example 2010x1414 at 75%).
 - **Memory.**
   - xtool-duo makes Apple grant the increased memory limit on a free team.
-  - The limit is 6,144 MiB (6 GiB) on the iPhone Duo.
-  - iOS Game Mode is **switched off** (2026-11-29) while we test whether it is why the game gets
-    ended on app switches. With Game Mode declared (2026-11-25 to 2026-11-29), iOS's gamepolicyd
-    turned it on for the app ("Acquired increased memory assertion"), and the limit at game start
-    went from 6,144 MiB to 8,192 MiB. But the limit drops back to 6 GiB whenever the app leaves
-    the screen (and for about 2 seconds while JIT attaches), and on 2026-11-29 iOS ended the game
-    on an app switch for that reason (jetsam `per-process-limit`, footprint 6,234 MiB; the game had
-    reached 6.5 GiB in play). Without Game Mode the limit is 6 GiB in play as well, so a busy
-    scene may now end the game while it is on screen; that is what the test is watching.
+  - The app also declares iOS Game Mode. On the iPhone Duo (2026-11-25), iOS's gamepolicyd turned
+    Game Mode on for the app ("Acquired increased memory assertion"), and the limit at game start
+    went from 6,144 MiB to **8,192 MiB**. No Game Mode banner appeared.
+  - The limit drops back to 6 GiB whenever the app leaves the screen (and for about 2 seconds while
+    JIT attaches). A game above 6 GiB that is sent to the background can then be ended by iOS: on
+    2026-11-29 it was, on an app switch at 6,234 MiB (jetsam `per-process-limit`).
+  - Without Game Mode it is worse. On 2026-11-29 a build without it kept the limit at 6 GiB on
+    screen too, and the game was ended three times within about 25 seconds of entering the world,
+    each just after a memory warning at 5.0 to 5.4 GiB. With Game Mode the same point peaked at
+    about 6.5 GiB and the game survived. So Game Mode stays on. Using less memory (lower texture
+    resolution, fewer large add-ons) makes the app-switch ending less likely.
   - To check, add `footprint` and `available` on a `memory checkpoint=` line in
     `Documents/external-jit-diagnostics.log`.
 
