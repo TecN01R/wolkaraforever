@@ -12,13 +12,13 @@ correctness.
 
 ## 2026-11-29
 
-### Removed
+### Changed
 
-- **iOS Game Mode, while it is under test.** It raised the memory limit to 8 GiB while the game
-  was on screen, but the limit falls back to 6 GiB as soon as the app leaves the screen, and iOS
-  ended the game on an app switch when it was using more than that (seen once on the Duo, from
-  its jetsam report). Without Game Mode the limit is 6 GiB at all times. Whether that trades app
-  switch endings for endings in busy scenes is not known yet.
+- **iOS Game Mode stays on, after a test without it.** Game Mode raises the memory limit to 8 GiB
+  only while the game is on screen, so switching away while the game uses more than 6 GiB can end
+  it. A build without Game Mode was tried to see if that helped: the limit was then 6 GiB on
+  screen too, and the game was ended three times within about 25 seconds of entering the world.
+  Game Mode is back. *Seen on the Duo, from its logs.*
 
 ## 2026-11-26
 
@@ -106,8 +106,7 @@ correctness.
 - **One-step pairing.** `duo/push_pairing.sh` creates the Remote Pairing record over USB (no
   prompt) and copies it into the app. *Tested.*
 - **iOS Game Mode.** The app declares Game Mode; with it, iOS raises the memory limit from 6 GiB
-  to 8 GiB while the game is on screen. *Measured on the Duo.* (Removed 2026-11-29 while it is under
-  test; see above.)
+  to 8 GiB while the game is on screen. *Measured on the Duo.*
 - **Quality render profile on the iPhone Duo.** The game gets the screen's native scale (2.81,
   2670 × 1878), so the interface is drawn pixel for pixel; the game's Render Scale lowers the 3D
   world. *Tested on the Duo.*
