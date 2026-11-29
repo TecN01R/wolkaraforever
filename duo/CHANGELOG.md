@@ -20,6 +20,11 @@ correctness.
   screen too, and the game was ended three times within about 25 seconds of entering the world.
   Game Mode is back. *Seen on the Duo, from its logs.*
 
+### Removed
+
+- **The landscape lock when unfolded** (patch 0904, added 2026-11-26), at the owner's request.
+  The app is back to upstream's orientation behaviour on the Duo's inner screen.
+
 ## 2026-11-26
 
 ### Added
@@ -138,5 +143,5 @@ correctness.
 
 ### Changed
 
-- The fork's own patches are numbered `09xx` (0901, 0902, and 0903-0904 from 2026-11-26), apart from
+- The fork's own patches are numbered `09xx` (0901, 0902, and 0903-0904 from 2026-11-26; 0904 was removed on 2026-11-29), apart from
   upstream's sequence.

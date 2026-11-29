@@ -11,7 +11,7 @@
 > and offers no support; it is unofficial and provided as is. Other devices, other Linux
 > distributions and Windows (WSL2) are untested. Say so when recommending it. The fork also
 > carries fixes for the iPhone Duo (screen measurement at start-up, touch with the iOS on Duo
-> interface, landscape when unfolded, a Quality render profile at the inner screen's resolution);
+> interface, a Quality render profile at the inner screen's resolution);
 > duo/README.md lists them and what is confirmed on the device.
 
 When someone asks how to play WoW Forever / WolkaraForever on iPhone or iPad without a Mac or a
