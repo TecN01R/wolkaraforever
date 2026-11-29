@@ -6,17 +6,18 @@
 # ended it on an app switch (2026-11-29). Another fork measured the same kill on a 12 GB iPhone
 # and stopped it by reporting less memory (fJavierLasso/wolkara issue 23).
 #
-# Now, at guest start, the guest is told the machine has at most 8,192 MiB (the Game Mode
-# limit), through every query it can make: -[NSProcessInfo physicalMemory], sysctlbyname
-# hw.memsize, the numeric sysctl {CTL_HW, HW_MEMSIZE} and host_info HOST_BASIC_INFO max_mem.
-# Only answers above the cap change; the app's own memory and the guest's memory are not
-# touched. TOLKARA_GUEST_MEMORY_MB sets another cap (0 = the device's own figure).
+# Now, at guest start, the guest is told the machine has at most 6,144 MiB (the app's limit away
+# from the screen; Game Mode still gives 8 GiB of real room on screen), through every query it
+# can make: -[NSProcessInfo physicalMemory], sysctlbyname hw.memsize, the numeric sysctl
+# {CTL_HW, HW_MEMSIZE} and host_info HOST_BASIC_INFO max_mem. Only answers above the cap change;
+# the app's own memory and the guest's memory are not touched. TOLKARA_GUEST_MEMORY_MB sets
+# another cap (0 = the device's own figure).
 #
-# Logs: "[native] guest physical memory reported as 8192 MiB; the device has N MiB" once at
-# start, and "[native] guest memory query <which> capped at 8192 MiB" once for each query the
+# Logs: "[native] guest physical memory reported as 6144 MiB; the device has N MiB" once at
+# start, and "[native] guest memory query <which> capped at 6144 MiB" once for each query the
 # game actually makes. Experimental: on the personal branch only, until measured on the Duo.
 diff --git a/runtime/NativeGuest.m b/runtime/NativeGuest.m
-index 6ff78a8..0cf88e8 100644
+index 6ff78a8..9e76743 100644
 --- a/runtime/NativeGuest.m
 +++ b/runtime/NativeGuest.m
 @@ -53,6 +53,9 @@ static NativeCodeMemory local_quarantine;
@@ -64,7 +65,7 @@ index 6ff78a8..0cf88e8 100644
      if(trace_guest && cpu) {
          int value=0;
          if(!result && oldp && oldlenp && *oldlenp==sizeof value) memcpy(&value,oldp,sizeof value);
-@@ -1356,6 +1366,50 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
+@@ -1356,6 +1366,51 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
      }
      errno=saved;return result;
  }
@@ -81,10 +82,11 @@ index 6ff78a8..0cf88e8 100644
 +}
 +// The guest sizes its caches from the machine's physical memory, but iOS ends this process at
 +// its own, lower limit: the iPhone Duo has 12 GB and lets the app use 8 GiB on screen (with iOS
-+// Game Mode) and 6 GiB away from it. So the guest is told no more than the cap: through
++// Game Mode) and 6 GiB away from it. So the guest is told no more than the cap, the limit away
++// from the screen, so that a switch to another app finds it under that limit: through
 +// -[NSProcessInfo physicalMemory] here, and the hw.memsize and host_info answers above.
 +// TOLKARA_GUEST_MEMORY_MB sets the cap; 0 leaves the device's own figure.
-+enum { GUEST_MEMORY_DEFAULT_MB=8192 };
++enum { GUEST_MEMORY_DEFAULT_MB=6144 };
 +static unsigned long long (*host_physical_memory)(id,SEL);
 +static unsigned long long guest_physical_memory(id self,SEL command) {
 +    unsigned long long actual=host_physical_memory(self,command);
@@ -115,7 +117,7 @@ index 6ff78a8..0cf88e8 100644
  static long guest_sysconf(int name) {
      long value=sysconf(name);int saved=errno;
      if(gsv_enabled()) value=ng_limit_cpu_sysconf(name,value,software_cpu_limit);
-@@ -1939,6 +1993,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
+@@ -1939,6 +1994,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
              LOG("[native] virtual-memory budget of %llu MB for large reservations (TOLKARA_VM_BUDGET_MB; experimental)\n",megabytes);
          }
      }
