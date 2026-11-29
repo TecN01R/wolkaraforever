@@ -79,7 +79,7 @@ jobs:
 
       # Same commands as release.yml: the platform packager, then the repository's verifier
       # (one app, the Built-in JIT helper as its only extension, no profile, no team, memory
-      # entitlements and Game Mode declared, root certificates present - without them every
+      # entitlements, no Game Mode while it is under test, root certificates present - without them every
       # Battle.net login fails with BLZ51900003).
       - name: Build the unsigned .ipa
         run: wolkaraforever/tools/package_ipa.sh "$IPA"

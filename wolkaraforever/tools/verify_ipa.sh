@@ -76,10 +76,10 @@ mode=$(plutil -extract TolkaraPreselectedExecutionMode raw "$app/Info.plist")
 runtime=$(plutil -extract TolkaraGuestRuntime raw "$app/Info.plist")
 [ "$mode" = external-jit ] || { echo "verify_ipa: expected external-jit, got $mode" >&2; exit 1; }
 [ "$runtime" = emulated ] || { echo "verify_ipa: expected emulated guest runtime, got $runtime" >&2; exit 1; }
-# Personal build: no iOS Game Mode. Its 8 GiB limit drops to 6 GiB whenever the app leaves the
-# front, and iOS killed the game on an app switch above 6 GiB (2026-11-29).
+# No iOS Game Mode while it is under test: its 8 GiB limit drops to 6 GiB whenever the app leaves
+# the front, and iOS ended the game on an app switch above 6 GiB (2026-11-29).
 if plutil -extract GCSupportsGameMode raw "$app/Info.plist" >/dev/null 2>&1; then
-    echo "verify_ipa: the personal build must not declare iOS Game Mode (GCSupportsGameMode)" >&2; exit 1
+    echo "verify_ipa: the app must not declare iOS Game Mode (GCSupportsGameMode) while it is under test" >&2; exit 1
 fi
 
 entitlements="$tmp/entitlements.plist"
@@ -114,6 +114,6 @@ mkdir -p "$(dirname "$report")"
     echo "System root certificates: present ($roots_count)"
     echo "Entitlements: increased-memory-limit, extended-virtual-addressing"
     echo "Built-in JIT helper: WolkaraJITHelper.appex, StikJIT $stikjit_version"
-    echo "iOS Game Mode: not declared (personal build)"
+    echo "iOS Game Mode: not declared (under test)"
 } > "$report"
 echo "verify_ipa: PASS ($report)"
