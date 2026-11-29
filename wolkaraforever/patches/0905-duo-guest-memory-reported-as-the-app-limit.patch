@@ -1,4 +1,4 @@
-# WolkaraForever layer patch 0905 - the guest is told the phone has no more memory than the app may use
+# WolkaraForever layer patch 0905 - on the iPhone Duo the guest is told the phone has no more memory than the app may use
 #
 # Why: the game sizes itself from the machine's physical memory. On the iPhone Duo it sees
 # "11.3 GB System Memory" (gx.log), while iOS lets the app use 8 GiB on screen (with iOS Game
@@ -6,18 +6,21 @@
 # ended it on an app switch (2026-11-29). Another fork measured the same kill on a 12 GB iPhone
 # and stopped it by reporting less memory (fJavierLasso/wolkara issue 23).
 #
-# Now, at guest start, the guest is told the machine has at most 6,144 MiB (the app's limit away
-# from the screen; Game Mode still gives 8 GiB of real room on screen), through every query it
-# can make: -[NSProcessInfo physicalMemory], sysctlbyname hw.memsize, the numeric sysctl
+# Now, on the iPhone Duo only (uname machine "iPhone19,4", the check InterfaceMode.m uses), the
+# guest is told at guest start that the machine has at most 6,144 MiB: the app's limit away from
+# the screen (Game Mode still gives 8 GiB of real room on screen). It covers every query the
+# guest can make: -[NSProcessInfo physicalMemory], sysctlbyname hw.memsize, the numeric sysctl
 # {CTL_HW, HW_MEMSIZE} and host_info HOST_BASIC_INFO max_mem. Only answers above the cap change;
-# the app's own memory and the guest's memory are not touched. TOLKARA_GUEST_MEMORY_MB sets
-# another cap (0 = the device's own figure).
+# the app's own memory and the guest's memory are not touched. Other devices keep their own
+# figure: the limits differ by device and were not measured. TOLKARA_GUEST_MEMORY_MB sets a cap
+# on any device (0 = off).
 #
 # Logs: "[native] guest physical memory reported as 6144 MiB; the device has N MiB" once at
-# start, and "[native] guest memory query <which> capped at 6144 MiB" once for each query the
-# game actually makes. Experimental: on the personal branch only, until measured on the Duo.
+# start (elsewhere "... the device's own N MiB (not capped on this device)"), and "[native] guest
+# memory query <which> capped at 6144 MiB" once for each query the game actually makes.
+# Experimental: on the personal branch only, until measured on the Duo.
 diff --git a/runtime/NativeGuest.m b/runtime/NativeGuest.m
-index 6ff78a8..9e76743 100644
+index 6ff78a8..0f3337b 100644
 --- a/runtime/NativeGuest.m
 +++ b/runtime/NativeGuest.m
 @@ -53,6 +53,9 @@ static NativeCodeMemory local_quarantine;
@@ -65,7 +68,7 @@ index 6ff78a8..9e76743 100644
      if(trace_guest && cpu) {
          int value=0;
          if(!result && oldp && oldlenp && *oldlenp==sizeof value) memcpy(&value,oldp,sizeof value);
-@@ -1356,6 +1366,51 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
+@@ -1356,6 +1366,57 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
      }
      errno=saved;return result;
  }
@@ -85,8 +88,13 @@ index 6ff78a8..9e76743 100644
 +// Game Mode) and 6 GiB away from it. So the guest is told no more than the cap, the limit away
 +// from the screen, so that a switch to another app finds it under that limit: through
 +// -[NSProcessInfo physicalMemory] here, and the hw.memsize and host_info answers above.
-+// TOLKARA_GUEST_MEMORY_MB sets the cap; 0 leaves the device's own figure.
-+enum { GUEST_MEMORY_DEFAULT_MB=6144 };
++// Only on the iPhone Duo (iPhone19,4), the one device this was measured on; elsewhere the guest
++// keeps the device's own figure. TOLKARA_GUEST_MEMORY_MB sets a cap on any device; 0 turns it off.
++enum { GUEST_MEMORY_DUO_MB=6144 };
++static bool guest_memory_device_is_duo(void) {
++    struct utsname system;
++    return uname(&system)==0 && !strcmp(system.machine,"iPhone19,4");
++}
 +static unsigned long long (*host_physical_memory)(id,SEL);
 +static unsigned long long guest_physical_memory(id self,SEL command) {
 +    unsigned long long actual=host_physical_memory(self,command);
@@ -96,7 +104,7 @@ index 6ff78a8..9e76743 100644
 +}
 +static void install_guest_memory_cap(void) {
 +    if(host_physical_memory) return;   // once per process: a second launch keeps the first cap
-+    unsigned long long megabytes=GUEST_MEMORY_DEFAULT_MB;
++    unsigned long long megabytes=guest_memory_device_is_duo() ? GUEST_MEMORY_DUO_MB : 0;
 +    const char *requested=getenv("TOLKARA_GUEST_MEMORY_MB");
 +    if(requested && *requested) {
 +        char *rest=NULL; unsigned long long value=strtoull(requested,&rest,10);
@@ -106,7 +114,8 @@ index 6ff78a8..9e76743 100644
 +    }
 +    unsigned long long actual=NSProcessInfo.processInfo.physicalMemory;
 +    if(!megabytes || (megabytes<<20)>=actual) {
-+        LOG("[native] guest physical memory: the device's own %llu MiB\n",actual>>20); return;
++        LOG("[native] guest physical memory: the device's own %llu MiB%s\n",actual>>20,
++            megabytes ? "" : " (not capped on this device)"); return;
 +    }
 +    Method method=class_getInstanceMethod(NSProcessInfo.class,@selector(physicalMemory));
 +    if(!method) { LOG("[native] guest physical memory: no physicalMemory method; not capped\n"); return; }
@@ -117,7 +126,7 @@ index 6ff78a8..9e76743 100644
  static long guest_sysconf(int name) {
      long value=sysconf(name);int saved=errno;
      if(gsv_enabled()) value=ng_limit_cpu_sysconf(name,value,software_cpu_limit);
-@@ -1939,6 +1994,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
+@@ -1939,6 +2000,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
              LOG("[native] virtual-memory budget of %llu MB for large reservations (TOLKARA_VM_BUDGET_MB; experimental)\n",megabytes);
          }
      }
