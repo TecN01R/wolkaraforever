@@ -1,0 +1,182 @@
+# WolkaraForever layer patch 0905 - the guest is told the phone has no more memory than the app may use
+#
+# Why: the game sizes itself from the machine's physical memory. On the iPhone Duo it sees
+# "11.3 GB System Memory" (gx.log), while iOS lets the app use 8 GiB on screen (with iOS Game
+# Mode) and 6 GiB away from it. On entering the world the game reached 6.5 to 6.8 GiB, and iOS
+# ended it on an app switch (2026-11-29). Another fork measured the same kill on a 12 GB iPhone
+# and stopped it by reporting less memory (fJavierLasso/wolkara issue 23).
+#
+# Now, at guest start, the guest is told the machine has at most 8,192 MiB (the Game Mode
+# limit), through every query it can make: -[NSProcessInfo physicalMemory], sysctlbyname
+# hw.memsize, the numeric sysctl {CTL_HW, HW_MEMSIZE} and host_info HOST_BASIC_INFO max_mem.
+# Only answers above the cap change; the app's own memory and the guest's memory are not
+# touched. TOLKARA_GUEST_MEMORY_MB sets another cap (0 = the device's own figure).
+#
+# Logs: "[native] guest physical memory reported as 8192 MiB; the device has N MiB" once at
+# start, and "[native] guest memory query <which> capped at 8192 MiB" once for each query the
+# game actually makes. Experimental: on the personal branch only, until measured on the Duo.
+diff --git a/runtime/NativeGuest.m b/runtime/NativeGuest.m
+index 6ff78a8..0cf88e8 100644
+--- a/runtime/NativeGuest.m
++++ b/runtime/NativeGuest.m
+@@ -53,6 +53,9 @@ static NativeCodeMemory local_quarantine;
+ #include <mach/mach_time.h>
+ static atomic_bool initialization_attempted;
+ static unsigned software_cpu_limit;
++// The physical memory the guest is told the machine has (0: the device's own). See
++// install_guest_memory_cap.
++static uint64_t guest_memory_cap;
+ // One line per initializer is tracing, not operation: the client records more than thirteen
+ // thousand of them, and every line is a synchronous, unbuffered stderr write on the path that
+ // is trying to start the game. Kept behind a switch because this sequence is the first thing
+@@ -779,6 +782,7 @@ static ssize_t guest_sendto(int, const void *, size_t, int, const struct sockadd
+ static ssize_t guest_recvfrom(int, void *, size_t, int, struct sockaddr *, socklen_t *);
+ static int guest_sysctlbyname(const char *, void *, size_t *, void *, size_t);
+ static int guest_sysctl(int *, u_int, void *, size_t *, void *, size_t);
++static kern_return_t guest_host_info(host_t, host_flavor_t, host_info_t, mach_msg_type_number_t *);
+ static long guest_sysconf(int);
+ static int guest_uname(struct utsname *);
+ static int guest_gethostname(char *, size_t);
+@@ -894,6 +898,7 @@ static void *hook(const char *name) {
+     }
+     HOOK("sysctlbyname",guest_sysctlbyname);
+     HOOK("sysctl",guest_sysctl); HOOK("sysconf",guest_sysconf);
++    if (guest_memory_cap) HOOK("host_info",guest_host_info);
+     HOOK("pthread_jit_write_protect_np",guest_jit_protect); HOOK("__clear_cache",guest_clear_cache);
+ #undef HOOK
+     return NULL;
+@@ -1313,6 +1318,8 @@ static int guest_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, voi
+     if(!result && gsv_enabled() && oldlenp && !newp && !newlen &&
+        ng_limit_cpu_answer(name,oldp,*oldlenp,software_cpu_limit))
+         log_once("[software-vm] guest CPU topology query %s capped at %u\n",name,software_cpu_limit);
++    if(!result && oldlenp && !newp && !newlen && ng_cap_memory_answer(name,oldp,*oldlenp,guest_memory_cap))
++        log_once("[native] guest memory query %s capped at %llu MiB\n",name,(unsigned long long)(guest_memory_cap>>20));
+     if (result && name && !strcmp(name,"machdep.cpu.brand_string") && oldp && oldlenp && !newp) {
+         const char *chip=guest_chip_name();
+         size_t need=strlen(chip)+1;
+@@ -1349,6 +1356,9 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
+     if(!result && gsv_enabled() && oldlenp && !newp && !newlen &&
+        ng_limit_cpu_answer(cpu,oldp,*oldlenp,software_cpu_limit))
+         log_once("[software-vm] guest numeric CPU topology query %s capped at %u\n",cpu,software_cpu_limit);
++    const char *memory=result ? NULL : ng_memory_mib_name(name,count);
++    if(memory && oldlenp && !newp && !newlen && ng_cap_memory_answer(memory,oldp,*oldlenp,guest_memory_cap))
++        log_once("[native] guest numeric memory query %s capped at %llu MiB\n",memory,(unsigned long long)(guest_memory_cap>>20));
+     if(trace_guest && cpu) {
+         int value=0;
+         if(!result && oldp && oldlenp && *oldlenp==sizeof value) memcpy(&value,oldp,sizeof value);
+@@ -1356,6 +1366,50 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
+     }
+     errno=saved;return result;
+ }
++static kern_return_t guest_host_info(host_t host,host_flavor_t flavor,host_info_t info,mach_msg_type_number_t *count) {
++    kern_return_t result=host_info(host,flavor,info,count);
++    if(result==KERN_SUCCESS && guest_memory_cap && flavor==HOST_BASIC_INFO && info && count && *count>=HOST_BASIC_INFO_COUNT) {
++        host_basic_info_t basic=(host_basic_info_t)info;
++        if(basic->max_mem>guest_memory_cap) {
++            basic->max_mem=guest_memory_cap;
++            log_once("[native] guest memory query host_info max_mem capped at %llu MiB\n",(unsigned long long)(guest_memory_cap>>20));
++        }
++    }
++    return result;
++}
++// The guest sizes its caches from the machine's physical memory, but iOS ends this process at
++// its own, lower limit: the iPhone Duo has 12 GB and lets the app use 8 GiB on screen (with iOS
++// Game Mode) and 6 GiB away from it. So the guest is told no more than the cap: through
++// -[NSProcessInfo physicalMemory] here, and the hw.memsize and host_info answers above.
++// TOLKARA_GUEST_MEMORY_MB sets the cap; 0 leaves the device's own figure.
++enum { GUEST_MEMORY_DEFAULT_MB=8192 };
++static unsigned long long (*host_physical_memory)(id,SEL);
++static unsigned long long guest_physical_memory(id self,SEL command) {
++    unsigned long long actual=host_physical_memory(self,command);
++    if(!guest_memory_cap || actual<=guest_memory_cap) return actual;
++    log_once("[native] guest memory query physicalMemory capped at %llu MiB\n",(unsigned long long)(guest_memory_cap>>20));
++    return guest_memory_cap;
++}
++static void install_guest_memory_cap(void) {
++    if(host_physical_memory) return;   // once per process: a second launch keeps the first cap
++    unsigned long long megabytes=GUEST_MEMORY_DEFAULT_MB;
++    const char *requested=getenv("TOLKARA_GUEST_MEMORY_MB");
++    if(requested && *requested) {
++        char *rest=NULL; unsigned long long value=strtoull(requested,&rest,10);
++        if(*rest || (value && (value<1024 || value>(1ULL<<20))))
++            LOG("[native] TOLKARA_GUEST_MEMORY_MB ignored: 0, or whole megabytes from 1024 to 1048576\n");
++        else megabytes=value;
++    }
++    unsigned long long actual=NSProcessInfo.processInfo.physicalMemory;
++    if(!megabytes || (megabytes<<20)>=actual) {
++        LOG("[native] guest physical memory: the device's own %llu MiB\n",actual>>20); return;
++    }
++    Method method=class_getInstanceMethod(NSProcessInfo.class,@selector(physicalMemory));
++    if(!method) { LOG("[native] guest physical memory: no physicalMemory method; not capped\n"); return; }
++    guest_memory_cap=megabytes<<20;
++    host_physical_memory=(unsigned long long (*)(id,SEL))method_setImplementation(method,(IMP)guest_physical_memory);
++    LOG("[native] guest physical memory reported as %llu MiB; the device has %llu MiB\n",megabytes,actual>>20);
++}
+ static long guest_sysconf(int name) {
+     long value=sysconf(name);int saved=errno;
+     if(gsv_enabled()) value=ng_limit_cpu_sysconf(name,value,software_cpu_limit);
+@@ -1939,6 +1993,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
+             LOG("[native] virtual-memory budget of %llu MB for large reservations (TOLKARA_VM_BUDGET_MB; experimental)\n",megabytes);
+         }
+     }
++    install_guest_memory_cap();
+     if([NSProcessInfo.processInfo.arguments containsObject:@"--sample-native"]) signal_log_fd=open([[NSHomeDirectory() stringByAppendingPathComponent:@"Documents/native-signal.log"] fileSystemRepresentation],O_WRONLY|O_CREAT|O_TRUNC,0600);
+     shader_wait_pending=dlsym(RTLD_DEFAULT,"AKShaderWaitPending");
+     for (size_t i=0;i<carried.count;i++) {
+diff --git a/runtime/NativeGuestPolicy.h b/runtime/NativeGuestPolicy.h
+index 7bb9217..da22b79 100644
+--- a/runtime/NativeGuestPolicy.h
++++ b/runtime/NativeGuestPolicy.h
+@@ -3,6 +3,7 @@
+ // on the Mac without a device or a debugger.
+ #include <stdbool.h>
+ #include <stddef.h>
++#include <stdint.h>
+ #include <string.h>
+ #include <sys/sysctl.h>
+ #include <unistd.h>
+@@ -21,6 +22,19 @@ static inline bool ng_limit_cpu_answer(const char *name,void *answer,size_t size
+     count=(int)limit;memcpy(answer,&count,sizeof count);return true;
+ }
+ 
++// The machine's memory as the guest is told it: never more than the cap, and only a
++// successful 64-bit answer is changed (the guest sizes itself from this figure, while iOS
++// ends the process at its own, lower limit).
++static inline bool ng_cap_memory_answer(const char *name,void *answer,size_t size,uint64_t cap) {
++    if(!cap || !name || !answer || size!=sizeof(uint64_t) || strcmp(name,"hw.memsize")) return false;
++    uint64_t bytes;memcpy(&bytes,answer,sizeof bytes);
++    if(bytes<=cap)return false;
++    memcpy(answer,&cap,sizeof cap);return true;
++}
++static inline const char *ng_memory_mib_name(const int *name,unsigned count) {
++    return name && count==2 && name[0]==CTL_HW && name[1]==HW_MEMSIZE ? "hw.memsize" : NULL;
++}
++
+ // The legacy numeric sysctl interface exposes these two CPU-count queries.
+ static inline const char *ng_cpu_mib_name(const int *name,unsigned count) {
+     if(!name || count!=2 || name[0]!=CTL_HW) return NULL;
+diff --git a/tests/test_native_policy.c b/tests/test_native_policy.c
+index 8d07031..2cc3504 100644
+--- a/tests/test_native_policy.c
++++ b/tests/test_native_policy.c
+@@ -19,6 +19,20 @@ int main(void) {
+     assert(!ng_limit_cpu_answer("hw.ncpu",NULL,sizeof count,2));
+     assert(!ng_limit_cpu_answer(NULL,&count,sizeof count,2));
+     count=-1;assert(!ng_limit_cpu_answer("hw.ncpu",&count,sizeof count,2) && count==-1);
++    struct { uint64_t bytes,guard; } memory={12ULL<<30,777};
++    assert(ng_cap_memory_answer("hw.memsize",&memory.bytes,sizeof(uint64_t),8ULL<<30));
++    assert(memory.bytes==8ULL<<30 && memory.guard==777);
++    assert(!ng_cap_memory_answer("hw.memsize",&memory.bytes,sizeof(uint64_t),10ULL<<30) && memory.bytes==8ULL<<30);
++    memory.bytes=12ULL<<30;
++    assert(!ng_cap_memory_answer("hw.memsize",&memory.bytes,sizeof(uint64_t),0) && memory.bytes==12ULL<<30);
++    assert(!ng_cap_memory_answer("hw.memsize",&memory.bytes,sizeof(uint32_t),8ULL<<30) && memory.bytes==12ULL<<30);
++    assert(!ng_cap_memory_answer("hw.ncpu",&memory.bytes,sizeof(uint64_t),8ULL<<30) && memory.bytes==12ULL<<30);
++    assert(!ng_cap_memory_answer(NULL,&memory.bytes,sizeof(uint64_t),8ULL<<30));
++    assert(!ng_cap_memory_answer("hw.memsize",NULL,sizeof(uint64_t),8ULL<<30));
++    int memory_mib[]={CTL_HW,HW_MEMSIZE};
++    assert(!strcmp(ng_memory_mib_name(memory_mib,2),"hw.memsize"));
++    assert(!ng_memory_mib_name(memory_mib,1) && !ng_memory_mib_name(NULL,2));
++    memory_mib[1]=HW_NCPU;assert(!ng_memory_mib_name(memory_mib,2));
+     int mib[]={CTL_HW,HW_NCPU,0};
+     assert(!strcmp(ng_cpu_mib_name(mib,2),"hw.ncpu"));
+     mib[1]=HW_AVAILCPU;assert(!strcmp(ng_cpu_mib_name(mib,2),"hw.activecpu"));
