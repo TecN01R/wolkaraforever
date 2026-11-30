@@ -187,10 +187,10 @@ Away from Wi-Fi the app walks you through it, with a message that can't be close
 
 Joining Wi-Fi at any point closes the message.
 
-**Tested on the Duo (2026-11-30, from its log):** on mobile data JIT timed out; in Airplane Mode
-(LocalDevVPN connected) it was ready within 4 seconds, twice, and stayed on after Airplane Mode was
-turned off. **Not yet tested:** the guide's LocalDevVPN check, which the first build got wrong
-(fixed: LocalDevVPN's own address is 10.7.1.1, not 10.7.0.x).
+**Tested on the Duo (2026-11-30, from its log):** the whole sequence, twice. On mobile data the
+guide saw LocalDevVPN and asked for Airplane Mode; in Airplane Mode JIT was ready within 4 seconds;
+the guide then asked for Airplane Mode off, the update check passed over mobile data, and the game
+started on mobile data.
 
 ## When something goes wrong
 
