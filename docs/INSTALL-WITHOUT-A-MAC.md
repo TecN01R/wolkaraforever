@@ -175,8 +175,8 @@ If the signature has already run out, the app just won't open until you renew it
 ## Playing on mobile data (5G / 4G)
 
 JIT is prepared through LocalDevVPN, and on mobile data alone it can't be: the phone's own pairing
-service doesn't answer there. Others report that Airplane Mode works around this, and JIT only
-needs the connection for a few seconds: once it is on, it lasts the whole session with no network.
+service doesn't answer there. In Airplane Mode it does, and JIT only needs it for a few seconds:
+once it is on, it lasts the whole session, back online too.
 Away from Wi-Fi the app walks you through it, with a message that can't be closed:
 
 1. It asks you to connect LocalDevVPN, then turn on **Airplane Mode**.
@@ -187,9 +187,10 @@ Away from Wi-Fi the app walks you through it, with a message that can't be close
 
 Joining Wi-Fi at any point closes the message.
 
-**Tested on the Duo:** preparing JIT when the app opens, on Wi-Fi. **Not yet tested:** the guide,
-and JIT in Airplane Mode. One attempt on 2026-11-27 timed out in Airplane Mode as on mobile data,
-and whether LocalDevVPN was still connected then wasn't recorded; the app now logs it.
+**Tested on the Duo (2026-11-30, from its log):** on mobile data JIT timed out; in Airplane Mode
+(LocalDevVPN connected) it was ready within 4 seconds, twice, and stayed on after Airplane Mode was
+turned off. **Not yet tested:** the guide's LocalDevVPN check, which the first build got wrong
+(fixed: LocalDevVPN's own address is 10.7.1.1, not 10.7.0.x).
 
 ## When something goes wrong
 
