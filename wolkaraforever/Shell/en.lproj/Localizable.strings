@@ -314,6 +314,19 @@
 "shell.auth.generic" = "The developer service could not prepare this launch, so the game was not started. The exact step is written to Documents/local-game-setup.txt; reopen WolkaraForever to retry.";
 "shell.jit.title" = "JIT Not Enabled";
 "shell.jit.message" = "This app was opened without JIT. Enable JIT with your sideloading tool (such as SideStore) or a JIT enabler such as StikDebug, then open it again.";
+// Built-in JIT away from Wi-Fi: the guide that walks through Airplane Mode (no buttons; it closes itself).
+"jitGuide.connectVPNThenAirplane.title" = "JIT Away from Wi-Fi";
+"jitGuide.connectVPNThenAirplane.message" = "On mobile data, JIT cannot be prepared.\n\n1. Open LocalDevVPN and connect it.\n2. Come back here and turn on Airplane Mode.\n\nThis message closes by itself when JIT is ready, or when you join Wi-Fi.";
+"jitGuide.turnOnAirplane.title" = "Turn On Airplane Mode";
+"jitGuide.turnOnAirplane.message" = "On mobile data, JIT cannot be prepared. Turn on Airplane Mode and keep LocalDevVPN connected: JIT is then prepared, and you will be told when to turn Airplane Mode off.\n\nThis message closes by itself when JIT is ready, or when you join Wi-Fi.";
+"jitGuide.connectVPN.title" = "Connect LocalDevVPN";
+"jitGuide.connectVPN.message" = "LocalDevVPN is not connected. Open LocalDevVPN and connect it (Airplane Mode can stay on), then come back here.";
+"jitGuide.enabling.title" = "Enabling JIT";
+"jitGuide.enabling.message" = "Keep Airplane Mode on for now.\n\n%@";
+"jitGuide.enabling.waiting" = "Trying again in a moment…";
+"jitGuide.enabling.failed" = "The last try did not work: %@";
+"jitGuide.turnOffAirplane.title" = "JIT Is On";
+"jitGuide.turnOffAirplane.message" = "Turn off Airplane Mode now. The game needs the internet, and JIT stays on for this session.";
 "shell.checkingLoader" = "Checking the loader… No app code is run.";
 "shell.preparingToRun" = "Preparing to run. This can take a few minutes. Keep this app open.";
 "shell.settingUpMemory" = "Setting up %.0f MiB of execution memory. Keep this app open.";
