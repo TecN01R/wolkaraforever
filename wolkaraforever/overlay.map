@@ -290,6 +290,11 @@ NOTICE.md WolkaraForever-NOTICE.md add
 wolkaraforever/JIT/WKBuiltInJIT.h launcher/App/WKBuiltInJIT.h add
 wolkaraforever/JIT/WKBuiltInJIT.m launcher/App/WKBuiltInJIT.m add
 wolkaraforever/JIT/WKJITProtocol.h launcher/App/WKJITProtocol.h add
+wolkaraforever/JIT/WKJITNetworkGuide.h launcher/App/WKJITNetworkGuide.h add
+wolkaraforever/JIT/WKJITNetworkGuide.m launcher/App/WKJITNetworkGuide.m add
+wolkaraforever/JIT/WKJITNetworkMonitor.h launcher/App/WKJITNetworkMonitor.h add
+wolkaraforever/JIT/WKJITNetworkMonitor.m launcher/App/WKJITNetworkMonitor.m add
+wolkaraforever/JIT/tests/test_jit_network_guide.m tests/test_jit_network_guide.m add
 wolkaraforever/JIT/WKJITProtocol.h jithelper/WKJITProtocol.h add
 wolkaraforever/JITHelper/Info.plist jithelper/Info.plist add
 wolkaraforever/JITHelper/main.m jithelper/main.m add

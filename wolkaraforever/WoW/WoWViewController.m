@@ -708,6 +708,11 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     WKLog("wow", @"a check was asked for");
     [self checkForUpdatesAndLaunch:NO];
 }
+- (void)connectionReturned {
+    if (!_error || _busy || _starting || _sessionUsed) return;
+    WKLog("wow", @"the connection is back after a failed check; checking again");
+    [self checkForUpdatesAndLaunch:NO];
+}
 - (void)checkForUpdatesAndLaunch:(BOOL)launch { [self checkForUpdatesAndLaunch:launch install:NO]; }
 - (void)checkForUpdatesAndLaunch:(BOOL)launch install:(BOOL)install {
     if (_starting || _sessionUsed) return;

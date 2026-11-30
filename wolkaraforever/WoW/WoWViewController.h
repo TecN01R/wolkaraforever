@@ -30,6 +30,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) TKLaunchProgressView *launchProgress;
 @property(nonatomic, readonly) UIButton *diagnosticsButton;
 - (void)beginStartup;
+// The connection is back (Built-in JIT asked for Airplane Mode): a check that failed is asked
+// for again; anything else is left alone.
+- (void)connectionReturned;
 - (void)finishStartupWithMessage:(NSString *)message failed:(BOOL)failed;
 // The guest's own window is on screen: the session is running, not loading.
 - (void)guestDidStartRunning;
