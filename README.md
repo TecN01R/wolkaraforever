@@ -48,7 +48,7 @@ duo/push_pairing.sh                                 # once: lets the app turn on
 | Download the signer for free Apple IDs (`xtool-duo`, Linux AppImage) | [xtool-duo release](https://github.com/TecN01R/wolkaraforever/releases/tag/xtool-duo) |
 | Tested on | Only one iPhone Duo, iOS 27.2.1, signed from Fedora Linux. Nothing else is tested, and no claim is made for any other device or system |
 | Keeps | the increased memory limit, game downloads and updates, add-ons, touch controls, your data across the weekly re-signing |
-| Confirmed on that Duo | JIT (on Play and when the app opens), login and gameplay, an 8 GiB memory limit with iOS Game Mode, and the interface at native resolution (Quality). Not yet run end to end: playing on mobile data |
+| Confirmed on that Duo | JIT (on Play and when the app opens), login and gameplay, an 8 GiB memory limit with iOS Game Mode, and the interface at native resolution (Quality). Playing on mobile data, with the Airplane Mode guide (2026-11-30) |
 
 What this fork changes: [duo/README.md](duo/README.md) and its [changelog](duo/CHANGELOG.md).
 Third-party notices: [NOTICE.md](NOTICE.md).
