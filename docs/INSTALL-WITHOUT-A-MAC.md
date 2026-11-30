@@ -174,15 +174,22 @@ If the signature has already run out, the app just won't open until you renew it
 
 ## Playing on mobile data (5G / 4G)
 
-LocalDevVPN only works on Wi-Fi (an iOS restriction). On mobile data:
+JIT is prepared through LocalDevVPN, and on mobile data alone it can't be: the phone's own pairing
+service doesn't answer there. Others report that Airplane Mode works around this, and JIT only
+needs the connection for a few seconds: once it is on, it lasts the whole session with no network.
+Away from Wi-Fi the app walks you through it, with a message that can't be closed:
 
-1. Connect LocalDevVPN, then turn on **Airplane Mode**.
-2. Open Tolkara. It prepares JIT within a few seconds; the update check fails for now.
-3. Turn **Airplane Mode** off and tap **Retry**: the update check runs over mobile data.
+1. It asks you to connect LocalDevVPN, then turn on **Airplane Mode**.
+2. In Airplane Mode it prepares JIT by itself, trying again every few seconds.
+3. When JIT is on, it asks you to turn **Airplane Mode** off. The message closes once you're
+   online, and the update check runs again by itself.
 4. Tap **Play**.
 
-**Tested on the Duo:** preparing JIT when the app opens, before Play (step 2). **Not yet run end to
-end:** the whole sequence on mobile data.
+Joining Wi-Fi at any point closes the message.
+
+**Tested on the Duo:** preparing JIT when the app opens, on Wi-Fi. **Not yet tested:** the guide,
+and JIT in Airplane Mode. One attempt on 2026-11-27 timed out in Airplane Mode as on mobile data,
+and whether LocalDevVPN was still connected then wasn't recorded; the app now logs it.
 
 ## When something goes wrong
 
@@ -192,7 +199,7 @@ end:** the whole sequence on mobile data.
 | The AppImage fails with a `libfuse.so.2` error | Install FUSE 2 (`sudo apt install libfuse2t64` on Ubuntu 24.04+), or run it with `APPIMAGE_EXTRACT_AND_RUN=1`. |
 | `increased-memory-limit NOT in the profile` | You signed with stock xtool. Use `xtool-duo` from step 1, then run step 3 again. |
 | **JIT Not Enabled** when you tap Play | Connect LocalDevVPN and try again. If it says the pairing is missing, run step 5. |
-| JIT stops at "Reaching the device" | LocalDevVPN is off, or you're on mobile data (see above). |
+| JIT stops at "Reaching the device" | LocalDevVPN is off, or you're on mobile data: follow the app's message (see above). |
 | The app doesn't open after a few days | The 7-day signature ran out. Do the weekly renewal. |
 | Login refused with `BLZ51900003` | See [iPhone use](IPHONE.md#login-is-refused-blz51900003). |
 | Anything else | The app's log is under **Settings → Diagnostics and logs** in the launcher ([Send us a log](SENDING_LOGS.md)). Lines tagged `[jit]` cover JIT. |

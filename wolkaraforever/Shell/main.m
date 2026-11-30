@@ -37,6 +37,8 @@
 #import "WolkaraForeverTheme.h"
 #import "WKLocalization.h"
 #import "WKBuiltInJIT.h"
+#import "WKJITNetworkGuide.h"
+#import "WKJITNetworkMonitor.h"
 // Why the developer service refused, in the layer's own vocabulary. The sentence
 // is localized below; the layer's English text is only the fallback for a key the
 // tables do not carry yet.
@@ -117,6 +119,18 @@ static NSString *const AKChatComposerEnabledDefaultsKey = @"AKChatComposerEnable
 @property(nonatomic,strong,nullable) TKApp *builtInJITPendingApp;
 @property(nonatomic,copy,nullable) NSString *builtInJITStage;
 @property(nonatomic) NSTimeInterval builtInJITLastAttempt;
+// Built-in JIT away from Wi-Fi: what the network and LocalDevVPN are doing, the guide alert it
+// drives (no buttons: it closes itself when its step is done), the step it shows, the last
+// failure, the timer that looks at LocalDevVPN again while the guide is up, and whether the
+// last answer was online and on Wi-Fi.
+@property(nonatomic,strong,nullable) WKJITNetworkMonitor *jitNetwork;
+@property(nonatomic,strong,nullable) UIAlertController *jitGuide;
+@property(nonatomic) WKJITGuideStep jitGuideStep;
+@property(nonatomic,copy,nullable) NSString *builtInJITLastFailure;
+@property(nonatomic,strong,nullable) NSTimer *jitGuideTimer;
+@property(nonatomic) BOOL jitNetworkWasOnline;
+@property(nonatomic) BOOL jitNetworkWasWifi;
+@property(nonatomic,copy,nullable) NSString *jitNetworkLogged;
 // A plain launch (library shown, no development arguments): a game that
 // closes cleanly ends the process so the next tap starts another app.
 @property(nonatomic) BOOL uiSession;
@@ -538,6 +552,7 @@ static NSString *AKAudioStateDescription(void) {
     [self askForTheMicrophoneOnce];
     [self askForSpeechOnce];
     [self reserveExecutableMemory];
+    [self startJITNetworkGuide];
     [self prepareBuiltInJITQuietly];
     if (self.executionMode==TKExecutionModeExternalJIT) WKExternalJITDiagnosticsCheckpoint(@"lifecycle-foreground");
 }
@@ -1201,6 +1216,7 @@ static NSString *AKAudioStateDescription(void) {
     } progress:^(NSString *stage) {
         weakSelf.builtInJITStage=stage;
         weakSelf.builtInJITStatus.message=stage;
+        if(weakSelf.jitGuideStep==WKJITGuideStepEnabling) [weakSelf updateJITGuide];
     } completion:^(NSString *failure) {
         [weakSelf builtInJITFinished:failure];
     }];
@@ -1211,8 +1227,10 @@ static NSString *AKAudioStateDescription(void) {
     self.builtInJITPendingApp=nil;
     UIAlertController *shown=self.builtInJITStatus;
     self.builtInJITStatus=nil;
+    self.builtInJITLastFailure=failure;
     if(!app) {
         WKLog("jit",@"built-in: ahead of Play: %@",failure?@"not ready; Play will try again":@"JIT ready");
+        [self updateJITGuide];
         return;
     }
     __weak AKHostSceneDelegate *weakSelf=self;
@@ -1236,6 +1254,110 @@ static NSString *AKAudioStateDescription(void) {
     if(self.builtInJITLastAttempt>0 && NSProcessInfo.processInfo.systemUptime-self.builtInJITLastAttempt<20) return;
     WKLog("jit",@"built-in: preparing JIT ahead of Play");
     [self startBuiltInJIT];
+}
+// Built-in JIT away from Wi-Fi. On mobile data alone the phone's pairing service does not answer
+// through LocalDevVPN, so JIT cannot be prepared there; in Airplane Mode (LocalDevVPN connected)
+// it can, and once prepared it lasts the session with no network. A guide with no buttons walks
+// the player through it and closes itself when its step is done (see WKJITNetworkGuide.h).
+- (void)startJITNetworkGuide {
+    if(self.jitNetwork || self.executionMode!=TKExecutionModeExternalJIT || WKBuiltInJITUnavailableReason()) {
+        [self updateJITGuide];
+        return;
+    }
+    __weak AKHostSceneDelegate *weakSelf=self;
+    self.jitNetwork=[[WKJITNetworkMonitor alloc] initWithChange:^{ [weakSelf jitNetworkChanged]; }];
+    [self.jitNetwork start];
+}
+- (void)jitNetworkChanged {
+    WKJITNetworkMonitor *network=self.jitNetwork;
+    if(!network.known) return;
+    BOOL online=network.wifi || network.cellular;
+    // The update check that ran offline (Airplane Mode for JIT) is asked for again.
+    if(online && !self.jitNetworkWasOnline) [self.wowController connectionReturned];
+    // Joining Wi-Fi without JIT: try at once rather than wait for the next foreground.
+    BOOL joinedWifi=network.wifi && !self.jitNetworkWasWifi;
+    self.jitNetworkWasOnline=online;
+    self.jitNetworkWasWifi=network.wifi;
+    if(joinedWifi && !PreparedFromOutside() && !self.builtInJIT && !self.sessionUsed &&
+       self.executionMode==TKExecutionModeExternalJIT && CanStartApps() && !WKBuiltInJITUnavailableReason()) {
+        WKLog("jit",@"built-in: Wi-Fi joined; preparing JIT");
+        [self startBuiltInJIT];
+    }
+    [self updateJITGuide];
+}
+- (void)updateJITGuide {
+    WKJITNetworkMonitor *network=self.jitNetwork;
+    BOOL ready=PreparedFromOutside();
+    WKJITGuideStep step=WKJITGuideStepNone;
+    if(network.known && self.executionMode==TKExecutionModeExternalJIT && !self.sessionUsed && CanStartApps() &&
+       !WKBuiltInJITUnavailableReason() && !self.builtInJITPendingApp)
+        step=WKJITGuideStepFor((WKJITNetworkState){.jitReady=ready,.wifi=network.wifi,.cellular=network.cellular,.vpn=network.vpn});
+    NSString *summary=[NSString stringWithFormat:@"wifi=%d cellular=%d vpn=%@ jit=%d guide=%@",
+        network.wifi,network.cellular,network.vpnDescription,ready,WKJITGuideStepName(step)];
+    if(network.known && ![summary isEqualToString:self.jitNetworkLogged]) {
+        self.jitNetworkLogged=summary;
+        WKLog("jit",@"network: %@",summary);
+    }
+    self.jitGuideStep=step;
+    if(step==WKJITGuideStepNone) {
+        [self.jitGuideTimer invalidate];
+        self.jitGuideTimer=nil;
+        UIAlertController *guide=self.jitGuide;
+        self.jitGuide=nil;
+        if(guide.presentingViewController) [guide dismissViewControllerAnimated:YES completion:nil];
+        return;
+    }
+    NSString *title=nil, *message=nil;
+    switch(step) {
+        case WKJITGuideStepConnectVPNThenAirplane:
+            title=WKLocalized(@"jitGuide.connectVPNThenAirplane.title");
+            message=WKLocalized(@"jitGuide.connectVPNThenAirplane.message"); break;
+        case WKJITGuideStepTurnOnAirplane:
+            title=WKLocalized(@"jitGuide.turnOnAirplane.title");
+            message=WKLocalized(@"jitGuide.turnOnAirplane.message"); break;
+        case WKJITGuideStepConnectVPN:
+            title=WKLocalized(@"jitGuide.connectVPN.title");
+            message=WKLocalized(@"jitGuide.connectVPN.message"); break;
+        case WKJITGuideStepEnabling:
+            title=WKLocalized(@"jitGuide.enabling.title");
+            message=WKLocalizedFormat(@"jitGuide.enabling.message",
+                self.builtInJIT ? (self.builtInJITStage ?: @"…") : WKLocalized(@"jitGuide.enabling.waiting"));
+            if(self.builtInJITLastFailure && !self.builtInJIT)
+                message=[message stringByAppendingFormat:@"\n\n%@",WKLocalizedFormat(@"jitGuide.enabling.failed",self.builtInJITLastFailure)];
+            break;
+        case WKJITGuideStepTurnOffAirplane:
+            title=WKLocalized(@"jitGuide.turnOffAirplane.title");
+            message=WKLocalized(@"jitGuide.turnOffAirplane.message"); break;
+        case WKJITGuideStepNone: break;
+    }
+    if(self.jitGuide.presentingViewController) {
+        self.jitGuide.title=title;
+        self.jitGuide.message=message;
+    } else if(!self.jitGuide) {
+        UIAlertController *guide=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+        self.jitGuide=guide;
+        UIViewController *presenter=self.window.rootViewController;
+        while(presenter.presentedViewController) presenter=presenter.presentedViewController;
+        [presenter presentViewController:guide animated:YES completion:nil];
+    }
+    // LocalDevVPN connecting or dropping changes no Wi-Fi or mobile-data path: look again often.
+    if(!self.jitGuideTimer) {
+        __weak AKHostSceneDelegate *weakSelf=self;
+        self.jitGuideTimer=[NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *timer) {
+            (void)timer;
+            [weakSelf.jitNetwork refreshVPN];
+            [weakSelf updateJITGuideAttempt];
+        }];
+    }
+    [self updateJITGuideAttempt];
+}
+// In Airplane Mode with LocalDevVPN up, keep trying (a few seconds apart) until JIT is ready.
+- (void)updateJITGuideAttempt {
+    if(!WKJITGuideStepWantsAttempt(self.jitGuideStep) || self.builtInJIT || PreparedFromOutside()) return;
+    if(self.builtInJITLastAttempt>0 && NSProcessInfo.processInfo.systemUptime-self.builtInJITLastAttempt<4) return;
+    WKLog("jit",@"built-in: preparing JIT offline (%@)",self.jitNetwork.vpnDescription);
+    [self startBuiltInJIT];
+    [self updateJITGuide];
 }
 // Play without JIT: wait for the attempt already running, or start one, then launch.
 - (void)acquireBuiltInJITThenLaunch:(TKApp *)app {

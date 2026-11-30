@@ -12,6 +12,15 @@ correctness.
 
 ## 2026-11-29
 
+### Added
+
+- **A guide for JIT away from Wi-Fi.** On mobile data alone, JIT can't be prepared. The launcher
+  now shows a message that can't be closed and tells you the next step: connect LocalDevVPN, turn
+  on Airplane Mode, wait while JIT prepares (it retries by itself), then turn Airplane Mode off.
+  It closes by itself when you're done, or when you join Wi-Fi. A failed update check runs again
+  when the connection returns, and JIT is retried as soon as Wi-Fi is joined. *Not yet tested on
+  the Duo.*
+
 ### Changed
 
 - **iOS Game Mode stays on, after a test without it.** Game Mode raises the memory limit to 8 GiB

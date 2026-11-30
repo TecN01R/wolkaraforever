@@ -322,6 +322,19 @@
 "shell.auth.generic" = "Le service développeur n’a pas pu préparer ce lancement, donc le jeu n’a pas été lancé. L’étape exacte est notée dans Documents/local-game-setup.txt ; rouvrez WolkaraForever pour réessayer.";
 "shell.jit.title" = "JIT non activé";
 "shell.jit.message" = "Cette app a été ouverte sans JIT. Activez le JIT avec votre outil de sideloading (comme SideStore) ou un activateur JIT comme StikDebug, puis rouvrez-la.";
+// Built-in JIT away from Wi-Fi: the guide that walks through Airplane Mode (no buttons; it closes itself).
+"jitGuide.connectVPNThenAirplane.title" = "JIT sans Wi-Fi";
+"jitGuide.connectVPNThenAirplane.message" = "Avec les données cellulaires, le JIT ne peut pas être préparé.\n\n1. Ouvrez LocalDevVPN et connectez-le.\n2. Revenez ici et activez le mode Avion.\n\nCe message se ferme tout seul quand le JIT est prêt, ou quand vous rejoignez un réseau Wi-Fi.";
+"jitGuide.turnOnAirplane.title" = "Activez le mode Avion";
+"jitGuide.turnOnAirplane.message" = "Avec les données cellulaires, le JIT ne peut pas être préparé. Activez le mode Avion et gardez LocalDevVPN connecté : le JIT est alors préparé, et vous serez prévenu du moment où désactiver le mode Avion.\n\nCe message se ferme tout seul quand le JIT est prêt, ou quand vous rejoignez un réseau Wi-Fi.";
+"jitGuide.connectVPN.title" = "Connectez LocalDevVPN";
+"jitGuide.connectVPN.message" = "LocalDevVPN n’est pas connecté. Ouvrez LocalDevVPN et connectez-le (le mode Avion peut rester activé), puis revenez ici.";
+"jitGuide.enabling.title" = "Activation du JIT";
+"jitGuide.enabling.message" = "Gardez le mode Avion activé pour l’instant.\n\n%@";
+"jitGuide.enabling.waiting" = "Nouvel essai dans un instant…";
+"jitGuide.enabling.failed" = "Le dernier essai n’a pas abouti : %@";
+"jitGuide.turnOffAirplane.title" = "Le JIT est activé";
+"jitGuide.turnOffAirplane.message" = "Désactivez maintenant le mode Avion. Le jeu a besoin d’Internet, et le JIT reste activé pour cette session.";
 "shell.checkingLoader" = "Vérification du chargeur… Aucun code d’app n’est exécuté.";
 "shell.preparingToRun" = "Préparation de l’exécution. Cela peut prendre quelques minutes. Gardez l’app ouverte.";
 "shell.settingUpMemory" = "Mise en place de %.0f Mio de mémoire d’exécution. Gardez l’app ouverte.";

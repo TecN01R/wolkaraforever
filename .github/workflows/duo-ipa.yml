@@ -108,6 +108,14 @@ jobs:
           xcrun clang -fobjc-arc build/forever-ui/*.o -framework Foundation -o build/forever-ui/test_forever_config
           build/forever-ui/test_forever_config
 
+      # Built-in JIT away from Wi-Fi: which guide step the launcher shows. Foundation only.
+      - name: JIT network guide tests
+        run: |
+          cd build/platform && mkdir -p build/jit-guide
+          xcrun clang -fobjc-arc -Wall -Wextra -Werror -O1 -g -framework Foundation \
+            launcher/App/WKJITNetworkGuide.m tests/test_jit_network_guide.m -o build/jit-guide/test_jit_network_guide
+          build/jit-guide/test_jit_network_guide
+
       - name: Checksum
         run: |
           shasum -a 256 "$IPA" | tee "$IPA.sha256"

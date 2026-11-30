@@ -320,6 +320,19 @@
 "shell.auth.generic" = "Der Entwicklerdienst konnte diesen Start nicht vorbereiten, daher wurde das Spiel nicht gestartet. Der genaue Schritt steht in Documents/local-game-setup.txt; öffnen Sie WolkaraForever erneut, um es noch einmal zu versuchen.";
 "shell.jit.title" = "JIT nicht aktiviert";
 "shell.jit.message" = "Diese App wurde ohne JIT geöffnet. Aktivieren Sie JIT mit dem Werkzeug, mit dem Sie die App installiert haben (etwa SideStore), oder mit einem JIT-Aktivierer wie StikDebug, und öffnen Sie die App erneut.";
+// Built-in JIT away from Wi-Fi: the guide that walks through Airplane Mode (no buttons; it closes itself).
+"jitGuide.connectVPNThenAirplane.title" = "JIT ohne WLAN";
+"jitGuide.connectVPNThenAirplane.message" = "Über mobile Daten kann JIT nicht vorbereitet werden.\n\n1. Öffne LocalDevVPN und verbinde es.\n2. Komm hierher zurück und schalte den Flugmodus ein.\n\nDiese Meldung schließt sich von selbst, sobald JIT bereit ist oder du mit einem WLAN verbunden bist.";
+"jitGuide.turnOnAirplane.title" = "Flugmodus einschalten";
+"jitGuide.turnOnAirplane.message" = "Über mobile Daten kann JIT nicht vorbereitet werden. Schalte den Flugmodus ein und lass LocalDevVPN verbunden: Dann wird JIT vorbereitet, und du erfährst, wann du den Flugmodus wieder ausschalten kannst.\n\nDiese Meldung schließt sich von selbst, sobald JIT bereit ist oder du mit einem WLAN verbunden bist.";
+"jitGuide.connectVPN.title" = "LocalDevVPN verbinden";
+"jitGuide.connectVPN.message" = "LocalDevVPN ist nicht verbunden. Öffne LocalDevVPN und verbinde es (der Flugmodus kann eingeschaltet bleiben), dann komm hierher zurück.";
+"jitGuide.enabling.title" = "JIT wird aktiviert";
+"jitGuide.enabling.message" = "Lass den Flugmodus vorerst eingeschaltet.\n\n%@";
+"jitGuide.enabling.waiting" = "Gleich ein neuer Versuch…";
+"jitGuide.enabling.failed" = "Der letzte Versuch hat nicht geklappt: %@";
+"jitGuide.turnOffAirplane.title" = "JIT ist aktiv";
+"jitGuide.turnOffAirplane.message" = "Schalte jetzt den Flugmodus aus. Das Spiel braucht das Internet, und JIT bleibt für diese Sitzung aktiv.";
 "shell.checkingLoader" = "Der Loader wird geprüft … Es wird kein App-Code ausgeführt.";
 "shell.preparingToRun" = "Der Start wird vorbereitet. Das kann einige Minuten dauern. Lassen Sie diese App geöffnet.";
 "shell.settingUpMemory" = "%.0f MiB Ausführungsspeicher werden eingerichtet. Lassen Sie diese App geöffnet.";
