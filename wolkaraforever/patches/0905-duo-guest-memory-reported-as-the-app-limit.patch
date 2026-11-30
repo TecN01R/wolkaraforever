@@ -7,20 +7,26 @@
 # and stopped it by reporting less memory (fJavierLasso/wolkara issue 23).
 #
 # Now, on the iPhone Duo only (uname machine "iPhone19,4", the check InterfaceMode.m uses), the
-# guest is told at guest start that the machine has at most 6,144 MiB: the app's limit away from
-# the screen (Game Mode still gives 8 GiB of real room on screen). It covers every query the
-# guest can make: -[NSProcessInfo physicalMemory], sysctlbyname hw.memsize, the numeric sysctl
-# {CTL_HW, HW_MEMSIZE} and host_info HOST_BASIC_INFO max_mem. Only answers above the cap change;
-# the app's own memory and the guest's memory are not touched. Other devices keep their own
-# figure: the limits differ by device and were not measured. TOLKARA_GUEST_MEMORY_MB sets a cap
-# on any device (0 = off).
+# guest is told at guest start that the machine has no more than the app's limit away from the
+# screen. That limit is read from the kernel: kern.entitled_max_task_pmem is what the
+# increased-memory-limit entitlement grants on this device (XNU kern_memorystatus.c; readable on
+# release kernels), and Game Mode raises only the frontmost limit, never this one. The figure is
+# also never more than the app's limit at the moment (footprint + os_proc_available_memory), which
+# is lower when the entitlement was not granted. If the kernel's figure cannot be read (the app
+# sandbox may refuse it), the Duo's measured 6,144 MiB is used.
 #
-# Logs: "[native] guest physical memory reported as 6144 MiB; the device has N MiB" once at
-# start (elsewhere "... the device's own N MiB (not capped on this device)"), and "[native] guest
-# memory query <which> capped at 6144 MiB" once for each query the game actually makes.
-# Experimental: on the personal branch only, until measured on the Duo.
+# The cap covers every query the guest can make: -[NSProcessInfo physicalMemory], sysctlbyname
+# hw.memsize, the numeric sysctl {CTL_HW, HW_MEMSIZE} and host_info HOST_BASIC_INFO max_mem. Only
+# answers above the cap change; the app's own memory and the guest's memory are not touched.
+# Other devices keep their own figure for now. TOLKARA_GUEST_MEMORY_MB sets a fixed cap on any
+# device (0 = off).
+#
+# Logs, once at start: "[native] guest memory: kernel entitled limit N MiB, app limit now M MiB"
+# (or "... unreadable (errno E) ...; using 6144 MiB"), then "[native] guest physical memory
+# reported as N MiB; the device has D MiB"; and "[native] guest memory query <which> capped at
+# N MiB" once for each query the game actually makes. Experimental: personal branch only.
 diff --git a/runtime/NativeGuest.m b/runtime/NativeGuest.m
-index 6ff78a8..0f3337b 100644
+index 6ff78a8..4a90a2a 100644
 --- a/runtime/NativeGuest.m
 +++ b/runtime/NativeGuest.m
 @@ -53,6 +53,9 @@ static NativeCodeMemory local_quarantine;
@@ -68,7 +74,7 @@ index 6ff78a8..0f3337b 100644
      if(trace_guest && cpu) {
          int value=0;
          if(!result && oldp && oldlenp && *oldlenp==sizeof value) memcpy(&value,oldp,sizeof value);
-@@ -1356,6 +1366,57 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
+@@ -1356,6 +1366,83 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
      }
      errno=saved;return result;
  }
@@ -85,12 +91,30 @@ index 6ff78a8..0f3337b 100644
 +}
 +// The guest sizes its caches from the machine's physical memory, but iOS ends this process at
 +// its own, lower limit: the iPhone Duo has 12 GB and lets the app use 8 GiB on screen (with iOS
-+// Game Mode) and 6 GiB away from it. So the guest is told no more than the cap, the limit away
-+// from the screen, so that a switch to another app finds it under that limit: through
++// Game Mode) and 6 GiB away from it. So the guest is told no more than the limit away from the
++// screen, so that a switch to another app finds it under that limit: through
 +// -[NSProcessInfo physicalMemory] here, and the hw.memsize and host_info answers above.
-+// Only on the iPhone Duo (iPhone19,4), the one device this was measured on; elsewhere the guest
-+// keeps the device's own figure. TOLKARA_GUEST_MEMORY_MB sets a cap on any device; 0 turns it off.
++// That limit is the kernel's own kern.entitled_max_task_pmem (what the increased-memory-limit
++// entitlement grants on this device; Game Mode raises only the frontmost limit, never this),
++// and no more than the app's limit at the moment (lower without the entitlement). If the
++// kernel's figure cannot be read, the Duo's measured 6,144 MiB is used.
++// Only on the iPhone Duo (iPhone19,4) for now; elsewhere the guest keeps the device's own
++// figure. TOLKARA_GUEST_MEMORY_MB sets a fixed cap on any device; 0 turns it off.
 +enum { GUEST_MEMORY_DUO_MB=6144 };
++// The entitled limit in MiB, or 0 with errno set when it cannot be read.
++static int32_t guest_memory_entitled_limit_mb(void) {
++    int32_t megabytes=0; size_t size=sizeof megabytes;
++    if(sysctlbyname("kern.entitled_max_task_pmem",&megabytes,&size,NULL,0) || size!=sizeof megabytes) return 0;
++    return megabytes>0 ? megabytes : 0;
++}
++// The app's own limit now: footprint plus what iOS says is still available, in MiB (0 unknown).
++static unsigned long long guest_memory_current_limit_mb(void) {
++    size_t available=nc_available_memory();
++    task_vm_info_data_t info={0}; mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
++    if(!available || task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&info,&count)!=KERN_SUCCESS ||
++       count<TASK_VM_INFO_REV1_COUNT) return 0;
++    return (info.phys_footprint+available)>>20;
++}
 +static bool guest_memory_device_is_duo(void) {
 +    struct utsname system;
 +    return uname(&system)==0 && !strcmp(system.machine,"iPhone19,4");
@@ -104,7 +128,15 @@ index 6ff78a8..0f3337b 100644
 +}
 +static void install_guest_memory_cap(void) {
 +    if(host_physical_memory) return;   // once per process: a second launch keeps the first cap
-+    unsigned long long megabytes=guest_memory_device_is_duo() ? GUEST_MEMORY_DUO_MB : 0;
++    unsigned long long megabytes=0;
++    if(guest_memory_device_is_duo()) {
++        int32_t entitled=guest_memory_entitled_limit_mb(); int code=errno;
++        unsigned long long current=guest_memory_current_limit_mb();
++        megabytes=ng_guest_memory_cap_mb(entitled,current,GUEST_MEMORY_DUO_MB);
++        if(entitled) LOG("[native] guest memory: kernel entitled limit %d MiB, app limit now %llu MiB\n",entitled,current);
++        else LOG("[native] guest memory: kernel entitled limit unreadable (errno %d), app limit now %llu MiB; using %d MiB\n",
++                 code,current,GUEST_MEMORY_DUO_MB);
++    }
 +    const char *requested=getenv("TOLKARA_GUEST_MEMORY_MB");
 +    if(requested && *requested) {
 +        char *rest=NULL; unsigned long long value=strtoull(requested,&rest,10);
@@ -126,7 +158,7 @@ index 6ff78a8..0f3337b 100644
  static long guest_sysconf(int name) {
      long value=sysconf(name);int saved=errno;
      if(gsv_enabled()) value=ng_limit_cpu_sysconf(name,value,software_cpu_limit);
-@@ -1939,6 +2000,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
+@@ -1939,6 +2026,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
              LOG("[native] virtual-memory budget of %llu MB for large reservations (TOLKARA_VM_BUDGET_MB; experimental)\n",megabytes);
          }
      }
@@ -135,7 +167,7 @@ index 6ff78a8..0f3337b 100644
      shader_wait_pending=dlsym(RTLD_DEFAULT,"AKShaderWaitPending");
      for (size_t i=0;i<carried.count;i++) {
 diff --git a/runtime/NativeGuestPolicy.h b/runtime/NativeGuestPolicy.h
-index 7bb9217..da22b79 100644
+index 7bb9217..ba0cacf 100644
 --- a/runtime/NativeGuestPolicy.h
 +++ b/runtime/NativeGuestPolicy.h
 @@ -3,6 +3,7 @@
@@ -146,7 +178,7 @@ index 7bb9217..da22b79 100644
  #include <string.h>
  #include <sys/sysctl.h>
  #include <unistd.h>
-@@ -21,6 +22,19 @@ static inline bool ng_limit_cpu_answer(const char *name,void *answer,size_t size
+@@ -21,6 +22,26 @@ static inline bool ng_limit_cpu_answer(const char *name,void *answer,size_t size
      count=(int)limit;memcpy(answer,&count,sizeof count);return true;
  }
  
@@ -159,6 +191,13 @@ index 7bb9217..da22b79 100644
 +    if(bytes<=cap)return false;
 +    memcpy(answer,&cap,sizeof cap);return true;
 +}
++// The cap the guest is told: the kernel's entitled limit (the app's limit away from the
++// screen), or the fallback when that is unknown (0), and never more than the app's limit now
++// (0 when unknown).
++static inline unsigned long long ng_guest_memory_cap_mb(long long entitled,unsigned long long current,unsigned long long fallback) {
++    unsigned long long cap=entitled>0 ? (unsigned long long)entitled : fallback;
++    return current && current<cap ? current : cap;
++}
 +static inline const char *ng_memory_mib_name(const int *name,unsigned count) {
 +    return name && count==2 && name[0]==CTL_HW && name[1]==HW_MEMSIZE ? "hw.memsize" : NULL;
 +}
@@ -167,10 +206,10 @@ index 7bb9217..da22b79 100644
  static inline const char *ng_cpu_mib_name(const int *name,unsigned count) {
      if(!name || count!=2 || name[0]!=CTL_HW) return NULL;
 diff --git a/tests/test_native_policy.c b/tests/test_native_policy.c
-index 8d07031..2cc3504 100644
+index 8d07031..7712e10 100644
 --- a/tests/test_native_policy.c
 +++ b/tests/test_native_policy.c
-@@ -19,6 +19,20 @@ int main(void) {
+@@ -19,6 +19,27 @@ int main(void) {
      assert(!ng_limit_cpu_answer("hw.ncpu",NULL,sizeof count,2));
      assert(!ng_limit_cpu_answer(NULL,&count,sizeof count,2));
      count=-1;assert(!ng_limit_cpu_answer("hw.ncpu",&count,sizeof count,2) && count==-1);
@@ -184,6 +223,13 @@ index 8d07031..2cc3504 100644
 +    assert(!ng_cap_memory_answer("hw.ncpu",&memory.bytes,sizeof(uint64_t),8ULL<<30) && memory.bytes==12ULL<<30);
 +    assert(!ng_cap_memory_answer(NULL,&memory.bytes,sizeof(uint64_t),8ULL<<30));
 +    assert(!ng_cap_memory_answer("hw.memsize",NULL,sizeof(uint64_t),8ULL<<30));
++    assert(ng_guest_memory_cap_mb(6144,8192,6144)==6144);   // Game Mode on: the away limit
++    assert(ng_guest_memory_cap_mb(6144,6144,6144)==6144);
++    assert(ng_guest_memory_cap_mb(6144,3375,6144)==3375);   // no entitlement: the lower limit now
++    assert(ng_guest_memory_cap_mb(0,8192,6144)==6144);      // unreadable: the fallback
++    assert(ng_guest_memory_cap_mb(0,0,6144)==6144);
++    assert(ng_guest_memory_cap_mb(16384,16384,6144)==16384);// an iPad with swap: its RAM
++    assert(ng_guest_memory_cap_mb(-1,0,6144)==6144);
 +    int memory_mib[]={CTL_HW,HW_MEMSIZE};
 +    assert(!strcmp(ng_memory_mib_name(memory_mib,2),"hw.memsize"));
 +    assert(!ng_memory_mib_name(memory_mib,1) && !ng_memory_mib_name(NULL,2));
