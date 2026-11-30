@@ -18,13 +18,8 @@ correctness.
   now shows a message that can't be closed and tells you the next step: connect LocalDevVPN, turn
   on Airplane Mode, wait while JIT prepares (it retries by itself), then turn Airplane Mode off.
   It closes by itself when you're done, or when you join Wi-Fi. A failed update check runs again
-<<<<<<< ours
   when the connection returns, and JIT is retried as soon as Wi-Fi is joined. *Confirmed on the Duo
   (2026-11-30, from its log): the whole sequence, twice, through to the game running on mobile data.*
-=======
-  when the connection returns, and JIT is retried as soon as Wi-Fi is joined. *JIT in Airplane
-  Mode confirmed on the Duo (2026-11-30, from its log); the guide's LocalDevVPN check not yet.*
->>>>>>> theirs
 
 ### Changed
 
