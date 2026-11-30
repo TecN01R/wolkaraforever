@@ -34,8 +34,9 @@ WKJITGuideStep WKJITGuideStepFor(WKJITNetworkState state);
 NSString *WKJITGuideStepName(WKJITGuideStep step);
 // Whether the launcher should keep trying to prepare JIT in this step.
 BOOL WKJITGuideStepWantsAttempt(WKJITGuideStep step);
-// LocalDevVPN puts the phone's side of its tunnel in 10.7.0.0/24 (it reaches the phone itself
-// at 10.7.0.1). The address is in host byte order.
-BOOL WKJITAddressIsLocalDevVPN(uint32_t address);
+// Whether an interface name is a VPN tunnel's ("utun" and a number). LocalDevVPN counts as up when
+// the route to 10.7.0.1, where the helper reaches the phone itself, leaves through one; its own
+// address on that tunnel is configurable (10.7.1.1 by default), so it is not what is checked.
+BOOL WKJITInterfaceIsTunnel(const char *_Nullable name);
 
 NS_ASSUME_NONNULL_END

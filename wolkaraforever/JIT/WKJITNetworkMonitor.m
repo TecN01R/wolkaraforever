@@ -5,22 +5,37 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
-// The first interface carrying a LocalDevVPN address, as "name address", or nil.
-static NSString *LocalDevVPNInterface(void) {
+// The interface the route to LocalDevVPN's peer (10.7.0.1, where the helper reaches the phone
+// itself) leaves through, and the phone's address on it. A UDP socket's connect() only chooses
+// the route and the source address: nothing is sent.
+static NSString *RouteToLocalDevVPNPeer(BOOL *tunnel) {
+    *tunnel = NO;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return @"no socket";
+    struct sockaddr_in peer = { .sin_len = sizeof peer, .sin_family = AF_INET, .sin_port = htons(49152) };
+    inet_pton(AF_INET, "10.7.0.1", &peer.sin_addr);
+    struct sockaddr_in local = { 0 };
+    socklen_t length = sizeof local;
+    BOOL routed = connect(fd, (struct sockaddr *)&peer, sizeof peer) == 0 &&
+                  getsockname(fd, (struct sockaddr *)&local, &length) == 0;
+    close(fd);
+    if (!routed) return @"no route";
+    char text[INET_ADDRSTRLEN] = "";
+    inet_ntop(AF_INET, &local.sin_addr, text, sizeof text);
     struct ifaddrs *list = NULL;
-    if (getifaddrs(&list) != 0) return nil;
+    if (getifaddrs(&list) != 0) return [NSString stringWithFormat:@"? %s", text];
     NSString *found = nil;
     for (struct ifaddrs *entry = list; entry && !found; entry = entry->ifa_next) {
-        if (!entry->ifa_addr || entry->ifa_addr->sa_family != AF_INET || !(entry->ifa_flags & IFF_UP)) continue;
-        struct in_addr address = ((struct sockaddr_in *)(void *)entry->ifa_addr)->sin_addr;
-        if (!WKJITAddressIsLocalDevVPN(ntohl(address.s_addr))) continue;
-        char text[INET_ADDRSTRLEN] = "";
-        inet_ntop(AF_INET, &address, text, sizeof text);
+        if (!entry->ifa_addr || entry->ifa_addr->sa_family != AF_INET) continue;
+        if (((struct sockaddr_in *)(void *)entry->ifa_addr)->sin_addr.s_addr != local.sin_addr.s_addr) continue;
+        *tunnel = WKJITInterfaceIsTunnel(entry->ifa_name) && (entry->ifa_flags & IFF_UP);
         found = [NSString stringWithFormat:@"%s %s", entry->ifa_name, text];
     }
     freeifaddrs(list);
-    return found;
+    return found ?: [NSString stringWithFormat:@"? %s", text];
 }
 
 @implementation WKJITNetworkMonitor {
@@ -66,11 +81,11 @@ static NSString *LocalDevVPNInterface(void) {
 
 // Returns whether the VPN state changed.
 - (BOOL)readVPN {
-    NSString *interface = LocalDevVPNInterface();
-    BOOL vpn = interface != nil;
+    BOOL vpn = NO;
+    NSString *route = RouteToLocalDevVPNPeer(&vpn);
     BOOL changed = vpn != _vpn;
     _vpn = vpn;
-    _vpnDescription = interface ?: @"none";
+    _vpnDescription = vpn ? route : [NSString stringWithFormat:@"none (%@)", route];
     return changed;
 }
 
