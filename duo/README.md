@@ -33,7 +33,9 @@ the iPhone Duo. Everything below serves one of them.
   for the step that's next: connect LocalDevVPN, turn on Airplane Mode, wait while JIT prepares
   (it retries every few seconds), then turn Airplane Mode off. The message closes on Wi-Fi.
   When the connection returns, a failed update check runs again. Each change is logged as
-  `[jit] network: wifi= cellular= vpn= jit= guide=`. *Not yet tested on the Duo.*
+  `[jit] network: wifi= cellular= vpn= jit= guide=`. *Confirmed on the Duo (2026-11-30): JIT
+  timed out on mobile data and was ready within 4 s in Airplane Mode, twice, staying on after
+  Airplane Mode was turned off. The LocalDevVPN check itself is not yet confirmed.*
 - **The screen the game measures at start.** Patch 0903: before the game's first window, its
   display questions are answered with the screen the app is on, not iOS's "main screen" (the
   cover screen on the Duo, 466 x 678 points). Confirmed on the Duo: the game now logs
