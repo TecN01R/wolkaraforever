@@ -1,4 +1,5 @@
 #import "WKJITNetworkGuide.h"
+#include <string.h>
 
 WKJITGuideStep WKJITGuideStepFor(WKJITNetworkState state) {
     BOOL online = state.wifi || state.cellular;
@@ -23,4 +24,8 @@ NSString *WKJITGuideStepName(WKJITGuideStep step) {
 
 BOOL WKJITGuideStepWantsAttempt(WKJITGuideStep step) { return step == WKJITGuideStepEnabling; }
 
-BOOL WKJITAddressIsLocalDevVPN(uint32_t address) { return (address & 0xFFFFFF00u) == 0x0A070000u; }
+BOOL WKJITInterfaceIsTunnel(const char *name) {
+    if (!name || strncmp(name, "utun", 4) != 0 || !name[4]) return NO;
+    for (const char *c = name + 4; *c; c++) if (*c < '0' || *c > '9') return NO;
+    return YES;
+}

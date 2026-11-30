@@ -38,13 +38,14 @@ int main(void) {
         for (WKJITGuideStep step = WKJITGuideStepNone; step <= WKJITGuideStepTurnOffAirplane; step++)
             [names addObject:WKJITGuideStepName(step)];
         CHECK(names.count == 6, "distinct step names");
-        // LocalDevVPN's addresses.
-        CHECK(WKJITAddressIsLocalDevVPN(0x0A070000u), "10.7.0.0");
-        CHECK(WKJITAddressIsLocalDevVPN(0x0A070002u), "10.7.0.2");
-        CHECK(WKJITAddressIsLocalDevVPN(0x0A0700FFu), "10.7.0.255");
-        CHECK(!WKJITAddressIsLocalDevVPN(0x0A070100u), "10.7.1.0");
-        CHECK(!WKJITAddressIsLocalDevVPN(0xC0A80102u), "192.168.1.2");
-        CHECK(!WKJITAddressIsLocalDevVPN(0x0A000001u), "10.0.0.1");
+        // Tunnel interfaces, by name.
+        CHECK(WKJITInterfaceIsTunnel("utun0"), "utun0");
+        CHECK(WKJITInterfaceIsTunnel("utun12"), "utun12");
+        CHECK(!WKJITInterfaceIsTunnel("utun"), "utun alone");
+        CHECK(!WKJITInterfaceIsTunnel("utunx"), "utunx");
+        CHECK(!WKJITInterfaceIsTunnel("en0"), "en0");
+        CHECK(!WKJITInterfaceIsTunnel("pdp_ip0"), "pdp_ip0");
+        CHECK(!WKJITInterfaceIsTunnel(NULL), "NULL");
     }
     printf("%s: %d of %d checks\n", failures ? "FAIL" : "PASS", checks - failures, checks);
     return failures ? 1 : 0;
