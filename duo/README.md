@@ -40,11 +40,9 @@ the iPhone Duo. Everything below serves one of them.
   display questions are answered with the screen the app is on, not iOS's "main screen" (the
   cover screen on the Duo, 466 x 678 points). Confirmed on the Duo: the game now logs
   "Monitor 0 ... Size(951x669)" unfolded.
-- **iOS on Duo touch.** Patch 0901 makes direct touch follow the interface mode, so it also works
-  with **iOS on Duo**.
-- **Stay signed in.** The experimental Battle.net login can keep its web session between app
-  launches (opt-in, in the login sheet; upstream keeps it in memory only). *Not yet tested on a
-  device.*
+- **iOS on Duo touch.** Direct touch follows the interface mode, so it also works with
+  **iOS on Duo**. This was the fork's patch 0901; upstream adopted the same fix (89a72a4,
+  2026-11-30), so the patch was removed in the 2026-12-04 sync.
 - **Jump instead of camera stick.** A touch-controls switch (with **Sticks and jump only**): the
   camera stick goes, a round Jump button takes its place, and touches there go to the game, where
   dragging turns the camera. *Confirmed in play on the Duo.*

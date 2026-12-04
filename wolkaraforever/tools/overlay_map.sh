@@ -60,9 +60,11 @@ intent() {
         esac
         echo "$f $dst $(intent "$dst")"
         # The interface-mode rule is asked by the launcher too, and the launcher does not
-        # link the adapter. One source, both binaries: "auto" cannot mean two things.
+        # link the adapter. One source, both binaries: "auto" cannot mean two things. The same goes
+        # for TouchPlay's button list: the app loads it at game start and says when it is missing,
+        # the adapter reads it from the game's folder.
         case "$f" in
-            wolkaraforever/Touch/InterfaceMode.*|wolkaraforever/Touch/LayoutStore.*)
+            wolkaraforever/Touch/InterfaceMode.*|wolkaraforever/Touch/LayoutStore.*|wolkaraforever/Touch/TouchContract.*)
                 dst=launcher/WoW/${f#wolkaraforever/Touch/}
                 echo "$f $dst $(intent "$dst")";;
         esac
@@ -94,6 +96,10 @@ intent() {
         case "$f" in
             wolkaraforever/Bridge/tests/*) dst=tests/${f#wolkaraforever/Bridge/tests/};;
             wolkaraforever/Bridge/BackgroundPacing.m) dst=translation/Metal/BackgroundPacing.m;;
+            # A real short background hold belongs to the AppKit event loop.  It
+            # never throttles Metal presentation, which would also throttle the
+            # guest's network/timer loop.
+            wolkaraforever/Bridge/BackgroundHold.*) dst=translation/AppKit/${f#wolkaraforever/Bridge/};;
             wolkaraforever/Bridge/DisplayRate.m) dst=translation/Metal/DisplayRate.m;;
             # Battery Saver's contract is one source compiled into three images: the launcher,
             # which writes the choice; the Metal adapter, which paces presentation with it; and
