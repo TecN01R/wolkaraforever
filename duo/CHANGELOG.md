@@ -11,6 +11,19 @@ correctness.
 
 ## 2026-12-04
 
+### Upstream sync
+
+- **13 upstream commits merged** (to `b171432`, 2026-12-02): keeping the game alive through short
+  screen locks, China region and Simplified Chinese, a bundled add-ons catalog, direct-touch
+  fixes, opt-in host lifetime diagnostics, and upstream's own **Stay signed in** for the
+  experimental Battle.net login (opt-in; Face ID or the passcode on each Play).
+- **Patch 0901 removed:** upstream adopted the same fix (direct touch follows the interface mode,
+  so it works with "iOS on Duo").
+- **Kept:** the fork's reader for large add-on manifests. Upstream fixed one of the two places
+  that read them; the fork's covers both.
+- The cleanup of the session kept by the fork's own 2026-11-25 Stay signed in now removes only
+  that old store, once; upstream's switch of the same name is left alone.
+
 ### Changed
 
 - **Nothing builds by itself any more.** GitHub disabled this fork's workflows to cut wasted

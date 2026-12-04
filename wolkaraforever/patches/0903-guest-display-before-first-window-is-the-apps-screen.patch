@@ -24,15 +24,14 @@
 # Size(951x669) Refresh Rate(120Hz)" and detection "WindowSize: 951x669".
 #
 # Applies after: 0023-appkit-backing-scale.patch, 0029-report-selected-guest-mode.patch,
-#                0031-cache-guest-display-mode.patch, 0045-iphone-guest-display.patch,
-#                0901-duo-direct-touch-follows-interface-mode.patch
+#                0031-cache-guest-display-mode.patch, 0045-iphone-guest-display.patch
 # Applies to: translation/CoreGraphics/Displays.m, translation/AppKit/Screens.m,
 #             translation/AppKit/AppKit.m, translation/AKSupport/AKGuestDisplayFallback.h (new)
 # Upstream: candidate.
 #
 diff --git a/translation/AKSupport/AKGuestDisplayFallback.h b/translation/AKSupport/AKGuestDisplayFallback.h
 new file mode 100644
-index 0000000..a9035d7
+index 0000000..f4ba043
 --- /dev/null
 +++ b/translation/AKSupport/AKGuestDisplayFallback.h
 @@ -0,0 +1,83 @@
@@ -120,7 +119,7 @@ index 0000000..a9035d7
 +    if (refresh) *refresh = rate;
 +}
 diff --git a/translation/AppKit/AppKit.m b/translation/AppKit/AppKit.m
-index 91ad3f5..e1f4053 100644
+index dd8166c..0a582e4 100644
 --- a/translation/AppKit/AppKit.m
 +++ b/translation/AppKit/AppKit.m
 @@ -6,6 +6,7 @@
@@ -128,10 +127,10 @@ index 91ad3f5..e1f4053 100644
  #import "TouchGamepadLayout.h"
  #import "InterfaceMode.h"
 +#import "AKGuestDisplayFallback.h"
- 
- // The guest screen's pixels per point, defined in Screens.m.
- CGFloat AKGuestBackingScale(void);
-@@ -1161,9 +1162,9 @@ static void logLayer(CALayer *layer,unsigned depth) {
+ #import "TouchAreas.h"
+ #import "TouchGamepad.h"
+ #import "BackgroundHold.h"
+@@ -1510,9 +1511,9 @@ static void logLayer(CALayer *layer,unsigned depth) {
  - (void)ak_orderFront {
      BOOL wasKey=self.keyWindow;
      if (!_uiWindow) {

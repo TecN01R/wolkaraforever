@@ -15,6 +15,7 @@
 #import "DownloadStatus.h"
 #import "ForeverUI.h"
 #import "BatterySaverOptionsViewController.h"
+#import "AddonDiagnosticsViewController.h"
 #import "Updater.h"
 #import "../App/LaunchProgressView.h"
 #import "../Controller/ControllerInspector.h"
@@ -31,6 +32,7 @@
 // The game's sound without iOS's HAL: the switch's key, from the one header both audio adapters read it with.
 #import "AKAudioModel.h"
 #import <GameController/GameController.h>
+#import <LocalAuthentication/LocalAuthentication.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static UIColor *Gold(void) { return [UIColor colorWithRed:0.88 green:0.73 blue:0.43 alpha:1]; }
@@ -43,7 +45,7 @@ static UIColor *Muted(void) { return [UIColor colorWithRed:0.66 green:0.72 blue:
 // is the same row in the same language.
 static NSString *TKWoWLocaleName(NSString *locale) {
     static NSArray<NSString *> *known; static dispatch_once_t once;
-    dispatch_once(&once, ^{ known = @[@"enUS", @"frFR", @"esES", @"deDE"]; });
+    dispatch_once(&once, ^{ known = @[@"enUS", @"frFR", @"esES", @"deDE", @"zhCN"]; });
     return WKLocalized([@"locale." stringByAppendingString:[known containsObject:locale] ? locale : @"enUS"]);
 }
 // No saved choice yet: start from the language the installed game is already in (a copy
@@ -51,7 +53,7 @@ static NSString *TKWoWLocaleName(NSString *locale) {
 // English. Starting from English would make the first check plan an English download
 // over a French or German installation.
 static NSString *TKWoWDefaultLocale(NSDictionary *product) {
-    NSArray<NSString *> *supported=@[@"enUS", @"frFR", @"esES", @"deDE"];
+    NSArray<NSString *> *supported=@[@"enUS", @"frFR", @"esES", @"deDE", @"zhCN"];
     NSString *documents=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     NSString *folder=[product[@"folder"] isKindOfClass:NSString.class] ? product[@"folder"] : nil;
     if (documents.length && folder.length) {
@@ -71,13 +73,14 @@ static NSString *TKWoWDefaultLocale(NSDictionary *product) {
         if ([primary isEqual:@"fr"]) return @"frFR";
         if ([primary isEqual:@"de"]) return @"deDE";
         if ([primary isEqual:@"es"]) return @"esES";
+        if ([primary isEqual:@"zh"]) return @"zhCN";
         if ([primary isEqual:@"en"]) return @"enUS";
     }
     return @"enUS";
 }
 static NSString *TKWoWRegionName(NSString *region) {
     static NSArray<NSString *> *known; static dispatch_once_t once;
-    dispatch_once(&once, ^{ known = @[@"eu", @"us", @"kr", @"tw"]; });
+    dispatch_once(&once, ^{ known = @[@"eu", @"us", @"kr", @"tw", @"cn"]; });
     return WKLocalized([@"region." stringByAppendingString:[known containsObject:region] ? region : @"eu"]);
 }
 static UILabel *Label(CGFloat size, UIFontWeight weight, UIColor *color) {
@@ -300,7 +303,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     _product=TKWoWProducts()[0];
     for (NSDictionary *p in TKWoWProducts()) if ([p[@"id"] isEqual:[defaults stringForKey:@"WoWProduct"]]) _product=p;
     _region=[defaults stringForKey:@"WoWRegion"]?:@"eu";
-    if (![@[@"eu",@"us",@"kr",@"tw"] containsObject:_region]) _region=@"eu";
+    if (![@[@"eu",@"us",@"kr",@"tw",@"cn"] containsObject:_region]) _region=@"eu";
     _locale=[defaults stringForKey:@"WoWLocale"]?:TKWoWDefaultLocale(_product);
     if (![@[@"enUS",@"frFR",@"esES",@"deDE"] containsObject:_locale]) _locale=@"enUS";
     return self;
@@ -634,8 +637,17 @@ static dispatch_queue_t TKForeverUIQueue(void) {
             [self configureButton:_renderProfileButton title:title filled:NO];
     }
 }
+// Two consecutive unclean iPad touch starts return the picker to iPadOS and show one notice.
+- (void)presentTouchFallbackIfNeeded {
+    if (_starting || _running || _sessionUsed) return;
+    if (!AKTouchCrashGuardApplyFallback()) return;
+    WKLog("ui", @"interface mode: two unclean iPad touch starts; back to iPadOS");
+    [self render];
+    [self presentMessage:WKLocalized(@"touch.fallback.title") message:WKLocalized(@"touch.fallback.message")];
+}
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self presentTouchFallbackIfNeeded];
     if (_resumeCheck) { [self resumeCheckIfVisible]; return; }
     // Once per launch, and not again. This used to run on every appearance, so
     // closing the add-on or the voice popup sent the launcher back for a full
@@ -840,6 +852,11 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     _useSavedPassword=NO;
     if (!savedPassword && [NSUserDefaults.standardUserDefaults boolForKey:@"WoWBrowserLogin"] &&
         [app.profile isEqual:@"wow-forever"] && ![TKBattleNetSession isReady]) {
+        if ([TKBattleNetBrowser hasKeptSession]) {
+            WKLog("battle-login", @"Play requested: unlocking the kept sign-in");
+            [self signInFromKeptSession];
+            return;
+        }
         WKLog("battle-login", @"Play requested: opening experimental sign-in");
         [self browserSignIn];
         return;
@@ -1327,7 +1344,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
 }
 - (void)choosePreference:(BOOL)region {
     UIAlertController *sheet=[UIAlertController alertControllerWithTitle:region?WKLocalized(@"home.preferences.region"):WKLocalized(@"home.preferences.downloadLanguage") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray *values=region?@[@"eu",@"us",@"kr",@"tw"]:@[@"enUS",@"frFR",@"esES",@"deDE"];
+    NSArray *values=region?@[@"eu",@"us",@"kr",@"tw",@"cn"]:@[@"enUS",@"frFR",@"esES",@"deDE",@"zhCN"];
     for (NSString *value in values) [sheet addAction:[UIAlertAction actionWithTitle:region?TKWoWRegionName(value):TKWoWLocaleName(value) style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         (void)action;
         if (region) [self setGameRegion:value];
@@ -1406,13 +1423,21 @@ static dispatch_queue_t TKForeverUIQueue(void) {
         [sheet addAction:[UIAlertAction actionWithTitle:WKLocalized(@"login.disable") style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
             [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"WoWBrowserLogin"];
             WKLog("battle-login", @"experimental login disabled");
-            // The password was kept for this feature; it goes with it.
+            // The password and the kept session were kept for this feature; they go with it.
             [TKBattleNetSavedPassword forget];
+            [TKBattleNetBrowser setStaySignedIn:NO completion:^{}];
             [self clearBrowserLoginDataWithMessage:YES];
         }]];
     } else {
         [sheet addAction:[UIAlertAction actionWithTitle:WKLocalized(@"login.enable") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
             [self enableBrowserLogin];
+        }]];
+    }
+    if (enabled) {
+        BOOL stay=[TKBattleNetBrowser staySignedIn];
+        [sheet addAction:[UIAlertAction actionWithTitle:WKLocalized(stay ? @"login.stay.turnOff" : @"login.stay.turnOn")
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+            if (stay) [self turnOffStaySignedIn]; else [self confirmStaySignedIn];
         }]];
     }
     if (saved) {
@@ -1425,6 +1450,116 @@ static dispatch_queue_t TKForeverUIQueue(void) {
         [self clearBrowserLoginDataWithMessage:YES];
     }]];
     [self presentSheet:sheet anchor:_browserLoginButton];
+}
+- (void)confirmStaySignedIn {
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:WKLocalized(@"login.stay.title")
+        message:WKLocalized(@"login.stay.message") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WKLocalized(@"common.cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:WKLocalized(@"login.stay.confirm") style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        if (![self browserLoginAllowed]) return;
+        [TKBattleNetBrowser setStaySignedIn:YES completion:^{ [self render]; }];
+    }]];
+    [self presentSheet:alert anchor:_browserLoginButton];
+}
+- (void)turnOffStaySignedIn {
+    if (![self browserLoginAllowed]) return;
+    [TKBattleNetBrowser setStaySignedIn:NO completion:^{
+        [self render];
+        [self presentMessage:WKLocalized(@"login.stay.off.title") message:WKLocalized(@"login.stay.off.message")];
+    }];
+}
+// Every Play with a kept session asks for Face ID (or the passcode) first. Without it the game is
+// not started: the kept session is only ever used by the person who can unlock this device.
+- (void)signInFromKeptSession {
+    if (self.presentedViewController || ![self browserLoginAllowed] ||
+        _installation.state!=TKWoWInstallationReady || ![_installation.app.profile isEqual:@"wow-forever"]) return;
+    _browserSignInPresented=YES;
+    [self render];
+    NSUInteger generation=_generation;
+    LAContext *context=[LAContext new];
+    __weak typeof(self) weakSelf=self;
+    [context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:WKLocalized(@"login.stay.reason")
+        reply:^(BOOL success, __unused NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self=weakSelf;
+            if (!self) return;
+            if (!success) {
+                self->_browserSignInPresented=NO;
+                WKLog("battle-login", @"kept sign-in not unlocked: game not started");
+                [self render];
+                return;
+            }
+            WKLog("battle-login", @"kept sign-in unlocked");
+            // The Face ID sheet makes the app inactive, and its answer can arrive before the app is
+            // active again: wait for that, rather than reading "not in front" as a reason to stop.
+            [self afterBecomingActive:^{
+                self->_browserSignInPresented=NO;
+                if (generation!=self->_generation || !self.view.window ||
+                    self.navigationController.topViewController!=self) {
+                    WKLog("battle-login", @"kept sign-in not used: the home page changed meanwhile");
+                    [self render];
+                    return;
+                }
+                [self silentSignIn];
+            }];
+        });
+    }];
+}
+// Runs once the app is active again, or after ten seconds if it never becomes active.
+- (void)afterBecomingActive:(void (^)(void))block {
+    if (UIApplication.sharedApplication.applicationState==UIApplicationStateActive) { block(); return; }
+    __block id observer=nil;
+    __block BOOL done=NO;
+    void (^once)(void)=^{
+        if (done) return;
+        done=YES;
+        if (observer) [NSNotificationCenter.defaultCenter removeObserver:observer];
+        observer=nil;
+        block();
+    };
+    observer=[NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+        // The page's own became-active handling runs first, so its state is current.
+        dispatch_async(dispatch_get_main_queue(), once);
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10*NSEC_PER_SEC), dispatch_get_main_queue(), once);
+}
+- (void)silentSignIn {
+    if (self.presentedViewController || ![self browserLoginAllowed] ||
+        _installation.state!=TKWoWInstallationReady || ![_installation.app.profile isEqual:@"wow-forever"]) {
+        WKLog("battle-login", @"kept sign-in not used: the launcher is busy or not ready");
+        [self render];
+        return;
+    }
+    WKLog("battle-login", @"asking the kept session for a launch ticket");
+    _browserSignInPresented=YES;
+    [TKBattleNetSession clear];
+    NSUInteger generation=_generation;
+    TKBattleNetBrowser *browser=[[TKBattleNetBrowser alloc] initWithRegion:_region locale:_locale silent:YES];
+    __weak typeof(self) weakSelf=self;
+    browser.completion=^(BOOL received) {
+        typeof(self) self=weakSelf;
+        if (!self) return;
+        self->_browserSignInPresented=NO;
+        if (generation!=self->_generation || ![self inFront] || !self.view.window ||
+            self.navigationController.topViewController!=self) {
+            WKLog("battle-login", @"kept sign-in result not used: the app or page changed meanwhile");
+            [self render];
+            return;
+        }
+        if (received) { [self primaryAction]; return; }
+        // Battle.net ended the session or asked for something: the normal, visible sign-in.
+        WKLog("battle-login", @"kept sign-in gave no result: opening experimental sign-in");
+        [self browserSignIn];
+    };
+    // Never shown: the page loads off screen, and only a ticket from it is used.
+    [self addChildViewController:browser];
+    browser.view.frame=CGRectMake(0, 0, 1, 1);
+    browser.view.alpha=0;
+    browser.view.userInteractionEnabled=NO;
+    browser.view.accessibilityElementsHidden=YES;
+    [self.view addSubview:browser.view];
+    [browser didMoveToParentViewController:self];
 }
 - (void)browserSignIn {
     if (self.presentedViewController || ![self browserLoginAllowed] ||
@@ -1467,18 +1602,11 @@ static dispatch_queue_t TKForeverUIQueue(void) {
         WKLog("network", @"health counters %@ for the next launch", networkHealth?@"disarmed":@"armed");
         if(!networkHealth) [self presentMessage:WKLocalized(@"home.settings.networkHealth.title") message:WKLocalized(@"home.settings.networkHealth.message")];
     }]];
-    // Input diagnostics: the one switch that lets the controller inspector write anything at
-    // all during play. Off by default, stored, and off again after the next launch unless the
-    // user leaves it on - which is what makes "no controller-inspector event-log growth during
-    // ordinary play" a measurable statement rather than a hope.
-    BOOL inputDiagnostics=AKControllerInspector.shared.diagnosticsEnabled;
-    [sheet addAction:[UIAlertAction actionWithTitle:(inputDiagnostics?WKLocalized(@"home.settings.inputDiagnosticsOff"):WKLocalized(@"home.settings.inputDiagnosticsOn"))
-        style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        (void)a;
-        AKControllerInspector.shared.diagnosticsEnabled=!inputDiagnostics;
-        WKLog("ui", @"input diagnostics: %@", !inputDiagnostics?@"on":@"off");
-        [AKInputRouter.shared refreshInterest];
-        [AKControllerInspector.shared showPanel:!inputDiagnostics];
+    // Diagnostics live on their own page. A development switch at the Settings root was one tap
+    // from a sheet that also offers Repair; the page says what is recorded, what it costs while
+    // it is off, how long it is kept, and where it can be read.
+    [sheet addAction:[UIAlertAction actionWithTitle:WKLocalized(@"home.settings.addonDiagnostics") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        (void)a; [self addonDiagnostics];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WKLocalized(@"home.settings.about") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         (void)a; [self about];
@@ -1494,6 +1622,22 @@ static dispatch_queue_t TKForeverUIQueue(void) {
 }
 - (void)settings {
     [self presentSheet:[self settingsSheet] anchor:nil];
+}
+// The diagnostics switches, on a page of their own. The add-on switch is read and written by the
+// hub log itself; the input switch is the controller inspector's, and the page calls back here
+// because the inspector and the input router belong to adapters this page does not import.
+- (void)addonDiagnostics {
+    TKAddonDiagnosticsViewController *page=[[TKAddonDiagnosticsViewController alloc]
+        initWithInputDiagnosticsOn:AKControllerInspector.shared.diagnosticsEnabled];
+    __weak typeof(self) weakSelf=self;
+    page.inputDiagnosticsChanged=^(BOOL enabled) {
+        typeof(self) self=weakSelf; if(!self) return;
+        AKControllerInspector.shared.diagnosticsEnabled=enabled;
+        WKLog("ui", @"input diagnostics: %@", enabled?@"on":@"off");
+        [AKInputRouter.shared refreshInterest];
+        [AKControllerInspector.shared showPanel:enabled];
+    };
+    [self presentPage:page];
 }
 // Everything about dictation lives on its own screen: the button, the mode, its
 // test page, and what happens to the words afterwards.
@@ -2054,9 +2198,10 @@ static NSString *const TKQualityScreenScaleKey=@"WolkaraForeverQualityScreenScal
 }
 static NSString *InterfaceModeLabel(NSString *name) {    if ([name isEqual:AKInterfaceModeIPadOS]) return WKLocalized(@"home.launcher.interfaceMode.ipados");
     if ([name isEqual:AKInterfaceModeIOSDuo]) return WKLocalized(@"home.launcher.interfaceMode.iosduo");
+    if ([name isEqual:AKInterfaceModeIPadTouch]) return WKLocalized(@"home.launcher.interfaceMode.ipadtouch");
     return WKLocalized(@"home.launcher.interfaceMode.ios");
 }
-// Which interface this launcher drives: Automatic, iPadOS, iOS, or iOS on Duo. Automatic is the
+// Which interface this launcher drives: Automatic, iPadOS, iOS, iOS on Duo or iPad touch. Automatic is the
 // device's own answer and is labelled with what it resolves to. An explicit choice always wins.
 - (void)chooseInterfaceMode {
     if (_busy || _starting || _running || _sessionUsed) {
@@ -2072,7 +2217,8 @@ static NSString *InterfaceModeLabel(NSString *name) {    if ([name isEqual:AKInt
     NSArray<NSArray<NSString *> *> *choices=@[@[AKInterfaceModeAuto, automatic],
                                               @[AKInterfaceModeIPadOS, InterfaceModeLabel(AKInterfaceModeIPadOS)],
                                               @[AKInterfaceModeIOS, InterfaceModeLabel(AKInterfaceModeIOS)],
-                                              @[AKInterfaceModeIOSDuo, InterfaceModeLabel(AKInterfaceModeIOSDuo)]];
+                                              @[AKInterfaceModeIOSDuo, InterfaceModeLabel(AKInterfaceModeIOSDuo)],
+                                              @[AKInterfaceModeIPadTouch, InterfaceModeLabel(AKInterfaceModeIPadTouch)]];
     for (NSArray<NSString *> *choice in choices) {
         NSString *title=choice[1];
         if ([current isEqualToString:choice[0]]) title=[@"✓ " stringByAppendingString:title];
@@ -2087,6 +2233,7 @@ static NSString *InterfaceModeLabel(NSString *name) {    if ([name isEqual:AKInt
 // an installation, a disable, a removal or an update, and this path touches no package.
 - (void)applyInterfaceModeNamed:(NSString *)name {
     [NSUserDefaults.standardUserDefaults setObject:name forKey:AKInterfaceModeDefaultsKey];
+    if ([name isEqual:AKInterfaceModeIPadTouch]) [NSUserDefaults.standardUserDefaults removeObjectForKey:AKTouchCrashGuardDefaultsKey];
     WKLog("ui", @"interface mode: %@ (resolves to %@)", name, AKInterfaceModeName());
     [self render];
 }

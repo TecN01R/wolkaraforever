@@ -15,47 +15,89 @@
     BOOL _trustedMainNavigation;
     WKNavigation *_navigation;
     NSTimer *_deadline;
+    BOOL _silent;
 }
 
-// Fork: builds from 2026-11-25 had an opt-in, "Stay signed in on this device", that kept
-// Battle.net's web session on disk in a WebKit store of its own. The fork's releases no longer
-// carry it, so a session such a build kept is removed once, at the first launch after updating:
-// nothing may keep a session that this build has no switch to clear. Deferred to the main queue,
-// as +load runs before the application exists.
+// Fork: builds from 2026-11-25 to 2026-11-26 kept Battle.net's web session in a WebKit store of
+// their own (6B1D2C0A-...), which nothing in this build uses or clears. It is removed once, at
+// the first launch after updating. Upstream's Stay signed in uses its own store (471E22A7-...) and
+// the same switch name, so the switch is left alone. Deferred to the main queue, as +load runs
+// before the application exists.
 + (void)load {
-    static NSString *const key=@"WoWBrowserLoginStaySignedIn";
-    if (![NSUserDefaults.standardUserDefaults objectForKey:key]) return;
+    static NSString *const done=@"WolkaraForkOldSessionStoreRemoved";
+    if ([NSUserDefaults.standardUserDefaults boolForKey:done]) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         NSUUID *identifier=[[NSUUID alloc] initWithUUIDString:@"6B1D2C0A-5E0F-4C1B-9A57-3D2B8E64F0A1"];
         [WKWebsiteDataStore removeDataStoreForIdentifier:identifier completionHandler:^(NSError *error) {
-            // A store that was never created is not an error worth keeping the key for.
-            [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
-            WKLog("battle-login", @"removed the session an earlier build kept on this device%@",
-                  error ? [@": " stringByAppendingString:error.localizedDescription] : @"");
+            // A store that was never created is not an error worth trying again for.
+            [NSUserDefaults.standardUserDefaults setBool:YES forKey:done];
+            if (!error) WKLog("battle-login", @"removed the session an earlier fork build kept on this device");
         }];
     });
 }
-+ (WKWebsiteDataStore *)signInDataStore {
-    // Isolated from add-on browsing and kept in memory only (hardened local build):
-    // the Battle.net web session can mint new launch tickets, so it is never written
-    // to disk and ends with this process. WebKit owns the cookies; the launcher never
-    // reads or exports their values. One store per process so a cancelled attempt
-    // can be retried without signing in again.
+static NSString *const StaySignedInKey=@"WoWBrowserLoginStaySignedIn";
+static NSString *const KeptSessionKey=@"WoWBrowserLoginSessionKept";
+// Fixed so the same on-disk store is found on every launch; nothing else uses it.
+static NSString *const KeptStoreIdentifier=@"471E22A7-3C7E-46B1-BEDF-314106661230";
+
++ (BOOL)staySignedIn { return [NSUserDefaults.standardUserDefaults boolForKey:StaySignedInKey]; }
++ (BOOL)hasKeptSession {
+    return [self staySignedIn] && [NSUserDefaults.standardUserDefaults boolForKey:KeptSessionKey];
+}
++ (WKWebsiteDataStore *)keptDataStore {
+    // Stay signed in (opt-in): the Battle.net web session is written to this app's own container,
+    // in a store of its own, isolated from add-on browsing - the same way any app that keeps you
+    // logged in keeps its session. Every Play unlocks it with Face ID or the passcode first, and
+    // turning the switch off, disabling the feature or Clear sign-in data removes it.
+    static WKWebsiteDataStore *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        store=[WKWebsiteDataStore dataStoreForIdentifier:[[NSUUID alloc] initWithUUIDString:KeptStoreIdentifier]];
+    });
+    return store;
+}
++ (WKWebsiteDataStore *)memoryDataStore {
+    // Isolated from add-on browsing and kept in memory only (the default): the Battle.net web
+    // session can mint new launch tickets, so without Stay signed in it is never written to disk
+    // and ends with this process. WebKit owns the cookies; the launcher never reads or exports
+    // their values. One store per process so a cancelled attempt can be retried without signing
+    // in again.
     static WKWebsiteDataStore *store;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ store=WKWebsiteDataStore.nonPersistentDataStore; });
     return store;
 }
++ (void)setStaySignedIn:(BOOL)on completion:(void (^)(void))completion {
+    [NSUserDefaults.standardUserDefaults setBool:on forKey:StaySignedInKey];
+    WKLog("battle-login", @"stay signed in %@", on?@"on":@"off");
+    if (on) { if (completion) completion(); return; }
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:KeptSessionKey];
+    [[self keptDataStore] removeDataOfTypes:WKWebsiteDataStore.allWebsiteDataTypes
+                              modifiedSince:NSDate.distantPast completionHandler:^{
+        if (completion) completion();
+    }];
+}
+
++ (WKWebsiteDataStore *)signInDataStore {
+    return [self staySignedIn] ? [self keptDataStore] : [self memoryDataStore];
+}
 + (void)clearSavedSignInWithCompletion:(void (^)(void))completion {
     [TKBattleNetSession clear];
-    [[self signInDataStore] removeDataOfTypes:WKWebsiteDataStore.allWebsiteDataTypes
-                              modifiedSince:NSDate.distantPast completionHandler:completion];
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:KeptSessionKey];
+    NSSet *types=WKWebsiteDataStore.allWebsiteDataTypes;
+    [[self memoryDataStore] removeDataOfTypes:types modifiedSince:NSDate.distantPast completionHandler:^{
+        [[self keptDataStore] removeDataOfTypes:types modifiedSince:NSDate.distantPast completionHandler:completion];
+    }];
 }
 
 - (instancetype)initWithRegion:(NSString *)region locale:(NSString *)locale {
+    return [self initWithRegion:region locale:locale silent:NO];
+}
+- (instancetype)initWithRegion:(NSString *)region locale:(NSString *)locale silent:(BOOL)silent {
     if ((self=[super init])) {
         _region=[region.lowercaseString copy];
         _locale=[locale copy];
+        _silent=silent;
     }
     return self;
 }
@@ -86,10 +128,12 @@
     NSURL *url=[NSURL URLWithString:[NSString stringWithFormat:
         @"https://%@.battle.net/login/en/?externalChallenge=login&app=WoW", _region]];
     self.navigationItem.prompt=url.host;
-    WKLog("battle-login", @"browser opened: official sign-in page");
+    WKLog("battle-login", @"browser opened: official sign-in page%@", _silent?@" (kept session, not shown)":@"");
     [_web loadRequest:[NSURLRequest requestWithURL:url]];
     __weak typeof(self) weakSelf=self;
-    _deadline=[NSTimer scheduledTimerWithTimeInterval:600 repeats:NO block:^(__unused NSTimer *timer) {
+    // A kept session answers with a ticket almost at once; if Battle.net shows its page instead,
+    // five seconds is the end of the silent attempt and the visible browser takes over.
+    _deadline=[NSTimer scheduledTimerWithTimeInterval:_silent?5:600 repeats:NO block:^(__unused NSTimer *timer) {
         [weakSelf cancel];
     }];
 }
@@ -105,9 +149,22 @@
     [_web removeFromSuperview];
     _web=nil;
     if (!received) [TKBattleNetSession clear];
+    if (received && [TKBattleNetBrowser staySignedIn])
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:KeptSessionKey];
     WKLog("battle-login", @"browser closed: %@", received?@"accepted result":@"no result");
     void (^completion)(BOOL)=self.completion;
     self.completion=nil;
+    if (_silent) {
+        // Never presented: leave the owner on the next turn, so a refusal raised while the view
+        // is still being loaded cannot run the owner's completion inside its own setup.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self willMoveToParentViewController:nil];
+            [self.view removeFromSuperview];
+            [self removeFromParentViewController];
+            if (completion) completion(received);
+        });
+        return;
+    }
     [self dismissViewControllerAnimated:YES completion:^{
         if (completion) completion(received);
     }];
