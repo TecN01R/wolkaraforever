@@ -1,12 +1,32 @@
 import Foundation
 import ZIPFoundation
 
+private func TooLargeForSpace(_ needed: UInt64, _ budget: UInt64) -> String {
+    let format = ByteCountFormatter()
+    format.countStyle = .file
+    return "This add-on needs at least \(format.string(fromByteCount: Int64(clamping: needed))) of space, and this device has \(format.string(fromByteCount: Int64(clamping: budget))) to spare (1 GB is always kept free)."
+}
+
 @objc(TKAddonArchive)
 final class TKAddonArchive: NSObject {
-    private static let compressedLimit: UInt64 = 128 * 1024 * 1024
-    private static let expandedLimit: UInt64 = 512 * 1024 * 1024
-    private static let fileLimit: UInt64 = 64 * 1024 * 1024
+    // Personal branch: no fixed size limits (they were 128 MiB compressed, 512 MiB expanded and
+    // 64 MiB a file). What an archive really expands to must fit in this device's free space
+    // with spaceReserve to spare, and no entry may expand past the size its header declares.
+    private static let spaceReserve: UInt64 = 1024 * 1024 * 1024
     private static let entryLimit = 20_000
+
+    // Bytes this extraction may write: the free space for important data where the staging
+    // directory will be created, less the reserve (0 when that cannot be read).
+    private static func spaceBudget(near directoryURL: URL) -> UInt64 {
+        var probe = directoryURL.deletingLastPathComponent()
+        while !FileManager.default.fileExists(atPath: probe.path) && probe.pathComponents.count > 1 {
+            probe = probe.deletingLastPathComponent()
+        }
+        guard let values = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+              let available = values.volumeAvailableCapacityForImportantUsage, available > 0 else { return 0 }
+        let free = UInt64(available)
+        return free > spaceReserve ? free - spaceReserve : 0
+    }
 
     private static func failure(_ message: String, _ output: NSErrorPointer) -> Bool {
         output?.pointee = NSError(domain: "WolkaraForever.AddOns", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
@@ -33,7 +53,8 @@ final class TKAddonArchive: NSObject {
         let archive: Archive
         do { archive = try Archive(url: archiveURL, accessMode: .read) }
         catch { return failure("The selected file is not a supported ZIP archive.", output) }
-        var compressed: UInt64 = 0, expanded: UInt64 = 0
+        let budget = spaceBudget(near: directoryURL)
+        var expanded: UInt64 = 0
         var paths = Set<String>()
         var entries: [Entry] = []
         for entry in archive {
@@ -45,26 +66,32 @@ final class TKAddonArchive: NSObject {
             // is what happens; this guard is what keeps a type it does not name yet out of
             // the tree.
             guard entry.type == .file || entry.type == .directory else { return failure("The ZIP archive contains an unsafe entry.", output) }
-            guard safePath(entry.path), entry.uncompressedSize <= fileLimit else { return failure("The ZIP archive contains an unsafe entry.", output) }
-            compressed += entry.compressedSize; expanded += entry.uncompressedSize
-            guard compressed <= compressedLimit, expanded <= expandedLimit, paths.insert(entry.path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { return failure("The ZIP archive exceeds limits or contains colliding paths.", output) }
+            guard safePath(entry.path) else { return failure("The ZIP archive contains an unsafe entry.", output) }
+            expanded += entry.uncompressedSize
+            guard paths.insert(entry.path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { return failure("The ZIP archive contains colliding paths.", output) }
+            guard expanded <= budget else { return failure(TooLargeForSpace(expanded, budget), output) }
             entries.append(entry)
         }
         var expandedForReal: UInt64 = 0
         do {
             // First pass: decompress every entry to nothing, to measure what the archive
             // really expands to. The sizes in a ZIP header are the archive's own claim about
-            // itself, and the checks above can only compare that claim with the limits - they
-            // are not a bound on what is written, because the compressed stream is read to its
+            // itself, and the check above can only compare that claim with the free space - it
+            // is not a bound on what is written, because the compressed stream is read to its
             // end, so one entry that declares ten bytes and inflates to ten gigabytes passes
-            // all of them. Measuring first also means a lying entry is refused before a byte
-            // of it is on disk, rather than written and then removed.
+            // it. An entry that expands past what it declares is refused, and so is an archive
+            // whose real size would not fit; measuring first means either is refused before a
+            // byte of it is on disk, rather than written and then removed.
             for entry in entries where entry.type == .file {
                 var fromThisEntry: UInt64 = 0
+                let declared = entry.uncompressedSize
                 _ = try archive.extract(entry, bufferSize: 1 << 20, skipCRC32: true, consumer: { chunk in
                     fromThisEntry += UInt64(chunk.count); expandedForReal += UInt64(chunk.count)
-                    guard fromThisEntry <= fileLimit, expandedForReal <= expandedLimit else {
-                        throw NSError(domain: "WolkaraForever.AddOns", code: 4, userInfo: [NSLocalizedDescriptionKey: "The ZIP archive expands past its declared size and past the limit."])
+                    guard fromThisEntry <= declared else {
+                        throw NSError(domain: "WolkaraForever.AddOns", code: 4, userInfo: [NSLocalizedDescriptionKey: "The ZIP archive expands past its declared size."])
+                    }
+                    guard expandedForReal <= budget else {
+                        throw NSError(domain: "WolkaraForever.AddOns", code: 5, userInfo: [NSLocalizedDescriptionKey: TooLargeForSpace(expandedForReal, budget)])
                     }
                 })
             }

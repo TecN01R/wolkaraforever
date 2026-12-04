@@ -22,7 +22,9 @@ struct ArchiveTests {
             checks += 1
             if !value { fputs("FAIL: \(message)\n", stderr); exit(1) }
         }
-        let extracted = ["valid", "nested", "special-file"]
+        // Personal branch: a file over the old 64 MiB limit extracts (it has no manifest of its
+        // own, so only the extraction is checked).
+        let extracted = ["valid", "nested", "special-file", "oversized-file"]
         let tocPath = ["valid": "Fixture/Fixture.toc", "nested": "Wrapper/Fixture/Fixture.toc", "special-file": "Fixture/Fixture.toc"]
         for name in ["valid", "nested", "special-file", "traversal", "absolute", "double", "dot", "colon", "control", "case", "unicode", "symlink", "corrupt", "invalid", "file-directory", "oversized-file", "too-many", "lying-size"] {
             let output = work.appendingPathComponent(name)
@@ -30,7 +32,10 @@ struct ArchiveTests {
             let ok = TKAddonArchive.extract(archiveURL: root.appendingPathComponent(name + ".zip"), to: output, error: &error)
             let expected = extracted.contains(name)
             check(ok == expected, "\(name): expected \(expected), got \(ok), error \(String(describing: error))")
-            if expected {
+            if name == "oversized-file" {
+                let size = (try? FileManager.default.attributesOfItem(atPath: output.appendingPathComponent("Fixture/large").path)[.size] as? UInt64) ?? 0
+                check(size == 64 * 1024 * 1024 + 1, "oversized-file: the whole file is written, got \(size)")
+            } else if expected {
                 let contents = try String(contentsOf: output.appendingPathComponent(tocPath[name]!), encoding: .utf8)
                 check(contents.contains("## Title: WolkaraForever Fixture"), "\(name): bytes round trip")
             } else {
@@ -47,7 +52,7 @@ struct ArchiveTests {
         var lying: NSError?
         let lyingDestination = work.appendingPathComponent("lying-size-again")
         check(!TKAddonArchive.extract(archiveURL: root.appendingPathComponent("lying-size.zip"), to: lyingDestination, error: &lying), "a lying size header is refused")
-        check(lying?.localizedDescription.contains("expands past") == true, "because it expands past what it declares, got: \(String(describing: lying))")
+        check(lying?.localizedDescription.contains("expands past its declared size") == true, "because it expands past what it declares, got: \(String(describing: lying))")
         check(!FileManager.default.fileExists(atPath: lyingDestination.path), "and nothing of it was written")
         // A caller's existing directory must never be removed on extraction failure.
         let existing = work.appendingPathComponent("existing")

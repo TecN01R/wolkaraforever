@@ -637,7 +637,7 @@ BOOL TKAddonProviderIsCurseForge(NSDictionary *provider) {
     // and a value this build cannot name is a value it must not claim on the record's behalf.
     NSString *route = TKAddonProvenanceIsValid(provenance) ? provenance : nil;
     if (!route) return Fail(error, @"That add-on's acquisition route is not one this app records.");
-    NSData *archive=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];if(!archive||archive.length>128*1024*1024)return Fail(error,@"The selected ZIP is missing or exceeds the 128 MiB limit.");
+    NSData *archive=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];if(!archive)return Fail(error,@"The selected ZIP is missing.");
     NSString *job=[_support stringByAppendingPathComponent:NSUUID.UUID.UUIDString],*extract=[job stringByAppendingPathComponent:@"extract"];
     if(![NSFileManager.defaultManager createDirectoryAtPath:job withIntermediateDirectories:YES attributes:nil error:error])return NO;
     @try {
@@ -735,8 +735,8 @@ BOOL TKAddonProviderIsCurseForge(NSDictionary *provider) {
     // one: an unmanaged or unknown value leaves the record's own route in place.
     NSString *route = TKAddonProvenanceIsValid(provenance) ? provenance : nil;
     NSData *archive = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:error];
-    if (!archive || archive.length > 128*1024*1024)
-        return Fail(error, @"The downloaded archive is missing or exceeds the 128 MiB limit.");
+    if (!archive)
+        return Fail(error, @"The downloaded archive is missing.");
     // Everything that can be checked is checked before a single folder changes.
     NSString *job = [_support stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSString *extract = [job stringByAppendingPathComponent:@"extract"];
