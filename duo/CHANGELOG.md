@@ -3,12 +3,21 @@
 > Verified: 2026-11-25 · Source: `b7b8dd8` · Device: one iPhone Duo, iOS 27.2.1
 
 This lists only what this fork adds or changes. Upstream's own changes are in
-[CHANGELOG.md](../CHANGELOG.md); they come in through the weekly upstream sync. Each build is
-published as a [release](https://github.com/TecN01R/wolkaraforever/releases) named
-`duo-<date>-<commit>`.
+[CHANGELOG.md](../CHANGELOG.md); they come in through an upstream sync. Each published build is
+a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date>-<commit>`.
 
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
+
+## 2026-12-04
+
+### Changed
+
+- **Nothing builds by itself any more.** GitHub disabled this fork's workflows to cut wasted
+  compute. They are back on, but only what the fork needs: the Duo IPA build runs when started
+  by hand (a release is published on purpose, not on every push), and the xtool-duo AppImage
+  still builds when its patch changes. Upstream's own checks and manual builds, and the weekly
+  upstream sync, are switched off on GitHub; the sync runs from `duo/sync_upstream.sh`.
 
 ## 2026-11-29
 

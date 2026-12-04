@@ -94,11 +94,13 @@ The scripts look for the signer in `../tools/` (next to the clone): `xtool-duo`,
 
 ## Builds
 
-- [duo-ipa.yml](../.github/workflows/duo-ipa.yml) builds the unsigned `.ipa` on a macOS runner on
-  every push to `duo-baseline`. It verifies the package and publishes it as a release.
+- [duo-ipa.yml](../.github/workflows/duo-ipa.yml) builds the unsigned `.ipa` on a macOS runner when
+  it is started by hand (nothing builds by itself). It verifies the package; a run of
+  `duo-baseline` with **publish** ticked publishes it as a release.
 - [xtool-duo.yml](../.github/workflows/xtool-duo.yml) builds the xtool-duo AppImage on Ubuntu, the
   way xtool builds its own, and publishes it on the `xtool-duo` release.
-- [upstream-sync.yml](../.github/workflows/upstream-sync.yml) runs every Monday. It merges new
+- [upstream-sync.yml](../.github/workflows/upstream-sync.yml) is switched off on GitHub (2026-12-04);
+  run the same sync with `duo/sync_upstream.sh`. When it was on, it ran every Monday. It merges new
   upstream commits, builds the result on a side branch, and only when that's green moves
   `duo-baseline` forward and publishes a release. A real conflict, a failed build, or upstream
   changes to workflow files (which GitHub doesn't let the Actions token push) stop it without
