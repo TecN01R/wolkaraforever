@@ -19,12 +19,12 @@ on:
         description: "Branch, tag or commit to build (default: the branch the run starts on)"
         required: false
       publish:
-        description: "Publish the build as a release (only for duo-baseline itself; used by upstream-sync.yml)"
+        description: "Publish the build as a release (only for duo-baseline itself)"
         type: boolean
         default: false
-  push:
-    branches: [duo-baseline]
-    paths-ignore: ["**.md", "docs/**", "duo/**", "llms.txt"]
+  # Manual only (2026-12-04): GitHub disabled this fork's workflows to cut wasted compute, so
+  # nothing builds by itself any more. Start a run when there is something to build; a run of
+  # duo-baseline with publish=true makes the release.
 
 permissions:
   contents: read
