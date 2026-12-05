@@ -321,6 +321,21 @@ static NSString *TKModeUnavailableText(TKExecutionMode mode) {
 }
 @end
 
+
+// Personal: four more sessions' logs are kept behind native-guest.previous.log
+// (native-guest.previous.2.log to .5.log, oldest last), so a session that ended by itself can
+// still be read after Play has been pressed again a few times. Only when there is a log to keep.
+static void WKGuestLogShiftOlderSessions(NSString *logPath) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    if (![files fileExistsAtPath:logPath]) return;
+    NSString *(^generation)(int) = ^NSString *(int n) {
+        return TKDocumentsPath(n == 1 ? @"native-guest.previous.log" : [NSString stringWithFormat:@"native-guest.previous.%d.log", n]);
+    };
+    [files removeItemAtPath:generation(5) error:nil];
+    for (int n = 4; n >= 1; n--)
+        if ([files fileExistsAtPath:generation(n)]) [files moveItemAtPath:generation(n) toPath:generation(n + 1) error:nil];
+}
+
 @implementation AKHostSceneDelegate
 - (UISceneWindowingControlStyle *)preferredWindowingControlStyleForScene:(UIWindowScene *)scene API_AVAILABLE(ios(26.0)) {
     (void)scene;
@@ -1727,6 +1742,7 @@ static NSString *AKAudioStateDescription(void) {
     // The previous session's log is kept beside the new one, so a crash or a freeze can still be read
     // after the next start: one generation, moved (never copied) before the new log is opened.
     NSString *rotationProblem = nil;
+    WKGuestLogShiftOlderSessions(logPath);
     WKGuestLogKeep kept = WKGuestLogKeepPrevious(logPath, TKDocumentsPath(@"native-guest.previous.log"), &rotationProblem);
     FILE *log = fopen(logPath.fileSystemRepresentation, "w");
     if (!log) { self.status.text = WKLocalized(@"shell.logUnavailable"); [self showStartStopped]; return; }

@@ -1,0 +1,229 @@
+# WolkaraForever layer patch 0906 - on the iPhone Duo the game is told a smaller GPU memory budget, and every session logs what happened to its server connections
+#
+# Why: on the iPhone Duo the game runs at about 6.4-6.6 GiB, with iOS memory warnings every few
+# minutes, against an 8 GiB limit on screen (iOS Game Mode) and 6 GiB away from it. Switching
+# apps or folding the phone drops the limit to 6 GiB, and iOS then ends the app (twice on
+# 2026-12-05). The game sizes its texture streaming from the Metal device's
+# recommendedMaxWorkingSetSize, which the Duo answers with 8 GiB (gx.log "Mem Budget: 0.3GB /
+# 8.0GB"), so it never has a reason to let textures go. Separately, the game shut itself down
+# cleanly five times that day with nothing in any log to say why; the suspect is a server
+# connection lost while iOS held the app in the background.
+#
+# Now:
+# - On the iPhone Duo only (uname machine "iPhone19,4"), recommendedMaxWorkingSetSize answers at
+#   most 2,048 MiB. TOLKARA_GUEST_GPU_BUDGET_MB sets a cap on any device (0 = off). Logged in
+#   native-guest.log at start, at each memory warning and on going to the background:
+#   "[ak] Metal memory <when>: N MiB allocated on the GPU; budget told to the game M MiB
+#   (device's own D MiB)". Experimental: whether the game spends less, and what it looks like,
+#   is what the device test is for.
+# - Every TCP socket the game opens is tracked, with no address, port or data recorded. For each
+#   connection that lived at least 5 seconds, the log says what state it was in when the game
+#   closed it ("[net] connection #N closed by the game after S s; state: closed by the server"
+#   or "... state: open"), and the states of all of them on going to the background and on coming
+#   back ("[net] back on screen: connection #N (S s old): open"). At most 400 lines a session.
+#   socket() and close() are now always routed through the runtime's existing wrappers.
+#
+# Experimental: personal branch only.
+diff --git a/runtime/NativeGuest.m b/runtime/NativeGuest.m
+index 4a90a2a..eb21896 100644
+--- a/runtime/NativeGuest.m
++++ b/runtime/NativeGuest.m
+@@ -39,6 +39,8 @@ static NativeCodeMemory local_quarantine;
+ #include <spawn.h>
+ #include <arpa/inet.h>
+ #include <netinet/in.h>
++#include <netinet/tcp.h>
++#include <sys/time.h>
+ #include <poll.h>
+ #include <sys/socket.h>
+ #include <sys/sysctl.h>
+@@ -868,8 +870,7 @@ static void *hook(const char *name) {
+         HOOK("realpath",guest_realpath); HOOK("realpath$DARWIN_EXTSN",guest_realpath_extsn);
+         if (trace_guest) HOOK("readdir",guest_readdir);
+     }
+-    if (trace_guest || network_health) HOOK("socket",guest_socket);
+-    if (network_health) HOOK("close",guest_close);
++    HOOK("socket",guest_socket); HOOK("close",guest_close);  // patch 0906: always, for the connection log
+     if (trace_guest) { HOOK("mkdir",guest_mkdir); HOOK("getenv",guest_getenv);
+         HOOK("connect",guest_connect);
+         HOOK("getsockopt",guest_getsockopt); HOOK("setsockopt",guest_setsockopt);
+@@ -1239,16 +1240,96 @@ static char *guest_realpath_extsn(const char *path, char *resolved) { return tra
+ static unsigned trace_tid(void);
+ // Sockets, under --trace-guest: who the guest tries to talk to (a Galaxy
+ // client's local socket, an HTTPS endpoint) says what a failed sign-in needed.
++// Why a session ended, as the network saw it (patch 0906, personal branch). The game shut
++// itself down cleanly several times on the iPhone Duo with nothing in the logs to say why; the
++// suspect is a server connection lost while iOS held the app in the background. So every TCP
++// socket the game opens is tracked (no address, port or data is recorded, as with upstream's
++// network health), and the log says, for each connection that lived at least 5 seconds, what
++// state it was in when the game closed it: "the server had closed it" (CLOSE_WAIT) or "open"
++// (the game chose to close). The states are also logged when the app returns to the screen and
++// goes to the background. At most 400 lines a session.
++enum { NGTrackedSockets = 64, NGConnectionLogLimit = 400 };
++static struct { int fd; unsigned id; double opened; } tracked_sockets[NGTrackedSockets];
++static os_unfair_lock tracked_lock = OS_UNFAIR_LOCK_INIT;
++static unsigned tracked_next_id;
++static atomic_uint connection_lines;
++static bool connection_log_ready;
++static double ng_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
++static const char *tcp_state_name(unsigned state) {
++    static const char *names[]={"closed","listen","connecting","connecting","open","closed by the server",
++        "closing","closing","closing","closing","closed"};
++    return state<sizeof names/sizeof *names ? names[state] : "unknown";
++}
++static bool tcp_state_of(int fd, struct tcp_connection_info *info) {
++    socklen_t size=sizeof *info; memset(info,0,sizeof *info);
++    return getsockopt(fd,IPPROTO_TCP,TCP_CONNECTION_INFO,info,&size)==0;
++}
++static void connection_line(const char *format, ...) __attribute__((format(printf,1,2)));
++static void connection_line(const char *format, ...) {
++    if (!guest.log || atomic_fetch_add(&connection_lines,1)>=NGConnectionLogLimit) return;
++    struct timeval tv; gettimeofday(&tv,NULL); struct tm local; localtime_r(&tv.tv_sec,&local);
++    flockfile(guest.log);
++    fprintf(guest.log,"%02d:%02d:%02d.%03d [net] ",local.tm_hour,local.tm_min,local.tm_sec,(int)(tv.tv_usec/1000));
++    va_list arguments; va_start(arguments,format); vfprintf(guest.log,format,arguments); va_end(arguments);
++    fflush(guest.log); funlockfile(guest.log);
++}
++static void track_socket(int fd, int domain, int type) {
++    if (fd<0 || (domain!=AF_INET && domain!=AF_INET6) || !(type&SOCK_STREAM)) return;
++    os_unfair_lock_lock(&tracked_lock);
++    for (unsigned i=0;i<NGTrackedSockets;i++) if (tracked_sockets[i].fd<=0) {
++        tracked_sockets[i].fd=fd; tracked_sockets[i].id=++tracked_next_id; tracked_sockets[i].opened=ng_now(); break; }
++    os_unfair_lock_unlock(&tracked_lock);
++}
++static void untrack_socket(int fd) {
++    if (fd<0) return;
++    os_unfair_lock_lock(&tracked_lock);
++    for (unsigned i=0;i<NGTrackedSockets;i++) if (tracked_sockets[i].fd==fd) {
++        double age=ng_now()-tracked_sockets[i].opened;
++        struct tcp_connection_info info;
++        if (age>=5 && tcp_state_of(fd,&info))
++            connection_line("connection #%u closed by the game after %.0f s; state: %s (received %llu bytes)\n",
++                tracked_sockets[i].id,age,tcp_state_name(info.tcpi_state),(unsigned long long)info.tcpi_rxbytes);
++        tracked_sockets[i].fd=0;
++    }
++    os_unfair_lock_unlock(&tracked_lock);
++}
++static void log_connections(const char *when) {
++    os_unfair_lock_lock(&tracked_lock);
++    unsigned shown=0;
++    for (unsigned i=0;i<NGTrackedSockets;i++) if (tracked_sockets[i].fd>0) {
++        double age=ng_now()-tracked_sockets[i].opened;
++        struct tcp_connection_info info;
++        if (age<5 || !tcp_state_of(tracked_sockets[i].fd,&info)) continue;
++        connection_line("%s: connection #%u (%.0f s old): %s\n",when,tracked_sockets[i].id,age,tcp_state_name(info.tcpi_state));
++        shown++;
++    }
++    os_unfair_lock_unlock(&tracked_lock);
++    if (!shown) connection_line("%s: no game connection older than 5 s\n",when);
++}
++static void start_connection_log(void) {
++    if (connection_log_ready) return;
++    connection_log_ready=true;
++    struct { NSString *name; const char *when; } moments[]={
++        {@"UIApplicationWillEnterForegroundNotification","back on screen"},
++        {@"UIApplicationDidEnterBackgroundNotification","going to the background"}};
++    for (size_t i=0;i<sizeof moments/sizeof *moments;i++) {
++        const char *when=moments[i].when;
++        [NSNotificationCenter.defaultCenter addObserverForName:moments[i].name object:nil queue:nil usingBlock:^(NSNotification *note) {
++            (void)note; log_connections(when);
++        }];
++    }
++}
+ static int guest_socket(int domain, int type, int protocol) {
+     int fd=network_health ? nh_socket(domain,type,protocol) : socket(domain,type,protocol);
+     int code=errno;
++    track_socket(fd,domain,type);
+     if (trace_guest) {
+         const char *family=domain==AF_UNIX?"AF_UNIX":domain==AF_INET?"AF_INET":domain==AF_INET6?"AF_INET6":"?";
+         log_once("[native] [t%u] socket(%s,%d) -> %d errno=%d\n",trace_tid(),family,type,fd,fd<0?code:0);
+     }
+     return fd;
+ }
+-static int guest_close(int fd) { return network_health ? nh_close(fd) : close(fd); }
++static int guest_close(int fd) { untrack_socket(fd); return network_health ? nh_close(fd) : close(fd); }
+ static int guest_connect(int fd, const struct sockaddr *address, socklen_t size) {
+     int result=connect(fd,address,size);
+     int code=errno;
+@@ -1951,6 +2032,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
+     }
+     trace_guest=[NSProcessInfo.processInfo.arguments containsObject:@"--trace-guest"];
+     if (trace_guest) LOG("[native] tracing failed file access, created directories, getenv, sockets and the calls dlsym hands out (--trace-guest)\n");
++    start_connection_log();
+     if (network_health) {
+         nh_start(log,15*60);
+         LOG("[native] network health: anonymous TCP counters, max 900 seconds\n");
+diff --git a/translation/Metal/Devices.m b/translation/Metal/Devices.m
+index aba85a9..7e0a626 100644
+--- a/translation/Metal/Devices.m
++++ b/translation/Metal/Devices.m
+@@ -8,6 +8,7 @@
+ #import <CommonCrypto/CommonDigest.h>
+ #import <UIKit/UIKit.h>
+ #include <stdatomic.h>
++#include <sys/utsname.h>
+ static atomic_uint shaderWaiters;
+ bool AKShaderWaitPending(void) { return atomic_load(&shaderWaiters)>0; }
+ static UIWindow *shaderPauseWindow;
+@@ -187,6 +188,53 @@ extern void AKInstallMetalPresentationDiagnostics(id<MTLDevice> device);
+ extern void AKInstallManagedStorage(Class device);   // opt-in; see ManagedStorage.m
+ extern void AKInstallBCTextureFallback(id<MTLDevice> device);   // GPUs without BC; see BCTextures.m
+ extern void AKInstallMetalTrace(Class device);       // opt-in; see MetalTrace.m
++// The GPU memory budget the guest is told (patch 0906, personal branch). The game sizes its
++// texture streaming from -recommendedMaxWorkingSetSize: on the iPhone Duo the device answers
++// 8 GiB (gx.log "Mem Budget: 0.3GB / 8.0GB"), the whole app's on-screen limit and more than its
++// 6 GiB limit away from the screen, so the game never has a reason to drop textures it holds.
++// On the Duo only (uname machine "iPhone19,4"), the answer is capped; elsewhere the device's own
++// answer stands. TOLKARA_GUEST_GPU_BUDGET_MB sets a cap on any device (0 = off). The device's own
++// figure and the GPU memory actually allocated are logged at start, at each memory warning and
++// on going to the background, so the effect can be read from native-guest.log.
++#define AK_DUO_GPU_BUDGET_MB 2048
++typedef uint64_t (*WorkingSetGetter)(id,SEL);
++static WorkingSetGetter originalWorkingSet;
++static uint64_t gpuBudgetCap;
++static __weak id<MTLDevice> budgetDevice;
++static uint64_t cappedWorkingSet(id self, SEL _cmd) {
++    uint64_t own=originalWorkingSet?originalWorkingSet(self,_cmd):0;
++    return gpuBudgetCap && own>gpuBudgetCap ? gpuBudgetCap : own;
++}
++static uint64_t chosenGPUBudget(void) {
++    const char *override=getenv("TOLKARA_GUEST_GPU_BUDGET_MB");
++    if(override && *override) return (uint64_t)strtoull(override,NULL,10)<<20;
++    struct utsname system;
++    return uname(&system)==0 && !strcmp(system.machine,"iPhone19,4") ? (uint64_t)AK_DUO_GPU_BUDGET_MB<<20 : 0;
++}
++static void logGPUMemory(NSString *when) {
++    id<MTLDevice> device=budgetDevice;
++    if(!device) return;
++    uint64_t own=originalWorkingSet?originalWorkingSet(device,@selector(recommendedMaxWorkingSetSize)):device.recommendedMaxWorkingSetSize;
++    AKLog(@"Metal memory %@: %llu MiB allocated on the GPU; budget told to the game %llu MiB (device's own %llu MiB)",
++        when,(unsigned long long)(device.currentAllocatedSize>>20),
++        (unsigned long long)(device.recommendedMaxWorkingSetSize>>20),(unsigned long long)(own>>20));
++}
++static void installGPUBudget(id<MTLDevice> device, Class cls) {
++    budgetDevice=device;
++    gpuBudgetCap=chosenGPUBudget();
++    SEL selector=@selector(recommendedMaxWorkingSetSize);
++    Method method=class_getInstanceMethod(cls,selector);
++    if(gpuBudgetCap && method) {
++        originalWorkingSet=(WorkingSetGetter)method_getImplementation(method);
++        class_replaceMethod(cls,selector,(IMP)cappedWorkingSet,method_getTypeEncoding(method));
++    }
++    logGPUMemory(gpuBudgetCap ? [NSString stringWithFormat:@"at start (capped at %llu MiB)",(unsigned long long)(gpuBudgetCap>>20)]
++                              : @"at start (not capped on this device)");
++    for(NSString *name in @[UIApplicationDidReceiveMemoryWarningNotification,UIApplicationDidEnterBackgroundNotification])
++        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
++            logGPUMemory([note.name isEqualToString:UIApplicationDidEnterBackgroundNotification] ? @"on going to the background" : @"at a memory warning");
++        }];
++}
+ static void addDesktopProperties(id<MTLDevice> device) {
+     AKInstallMetalPresentationDiagnostics(device);
+     Class cls=object_getClass(device);
+@@ -199,6 +247,7 @@ static void addDesktopProperties(id<MTLDevice> device) {
+         AKInstallManagedStorage(cls);
+         AKInstallBCTextureFallback(device);
+         AKInstallMetalTrace(cls);
++        installGPUBudget(device,cls);
+     });
+     // The GPU's place in the machine, as a Mac with Apple silicon describes it:
+     // built in, number 0, neither low power, headless nor removable. Games
