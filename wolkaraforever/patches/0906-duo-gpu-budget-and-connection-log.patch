@@ -1,4 +1,4 @@
-# WolkaraForever layer patch 0906 - on the iPhone Duo the game is told a smaller GPU memory budget, and every session logs what happened to its server connections
+# WolkaraForever layer patch 0906 - the GPU memory budget the game is told can be capped (off by default), and every session logs its GPU memory and what happened to its server connections
 #
 # Why: on the iPhone Duo the game runs at about 6.4-6.6 GiB, with iOS memory warnings every few
 # minutes, against an 8 GiB limit on screen (iOS Game Mode) and 6 GiB away from it. Switching
@@ -10,12 +10,13 @@
 # connection lost while iOS held the app in the background.
 #
 # Now:
-# - On the iPhone Duo only (uname machine "iPhone19,4"), recommendedMaxWorkingSetSize answers at
-#   most 2,048 MiB. TOLKARA_GUEST_GPU_BUDGET_MB sets a cap on any device (0 = off). Logged in
+# - recommendedMaxWorkingSetSize can be capped: TOLKARA_GUEST_GPU_BUDGET_MB sets a cap on any device
+#   (0 = off). The Duo (uname machine "iPhone19,4") was capped at 2,048 MiB on 2026-12-05; that saved
+#   no app memory (peak still about 6.9 GB), the game sat at 1.8-1.9 GiB of its 2 GiB, and models
+#   failed to load, so the Duo default is now no cap. Logged in
 #   native-guest.log at start, at each memory warning and on going to the background:
 #   "[ak] Metal memory <when>: N MiB allocated on the GPU; budget told to the game M MiB
-#   (device's own D MiB)". Experimental: whether the game spends less, and what it looks like,
-#   is what the device test is for.
+#   (device's own D MiB)".
 # - Every TCP socket the game opens is tracked, with no address, port or data recorded. For each
 #   connection that lived at least 5 seconds, the log says what state it was in when the game
 #   closed it ("[net] connection #N closed by the game after S s; state: closed by the server"
@@ -173,11 +174,11 @@ index aba85a9..7e0a626 100644
 +// texture streaming from -recommendedMaxWorkingSetSize: on the iPhone Duo the device answers
 +// 8 GiB (gx.log "Mem Budget: 0.3GB / 8.0GB"), the whole app's on-screen limit and more than its
 +// 6 GiB limit away from the screen, so the game never has a reason to drop textures it holds.
-+// On the Duo only (uname machine "iPhone19,4"), the answer is capped; elsewhere the device's own
-+// answer stands. TOLKARA_GUEST_GPU_BUDGET_MB sets a cap on any device (0 = off). The device's own
++// No device is capped by default: a 2 GiB cap on the Duo (2026-12-05) saved no app memory and
++// models then failed to load. TOLKARA_GUEST_GPU_BUDGET_MB sets a cap on any device (0 = off). The device's own
 +// figure and the GPU memory actually allocated are logged at start, at each memory warning and
 +// on going to the background, so the effect can be read from native-guest.log.
-+#define AK_DUO_GPU_BUDGET_MB 2048
++#define AK_DUO_GPU_BUDGET_MB 0   // 0 = no cap on the Duo (2048 was tried on 2026-12-05)
 +typedef uint64_t (*WorkingSetGetter)(id,SEL);
 +static WorkingSetGetter originalWorkingSet;
 +static uint64_t gpuBudgetCap;
