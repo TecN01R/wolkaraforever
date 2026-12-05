@@ -1,6 +1,8 @@
 #import "WolkaraForeverLog.h"
 
+#include <execinfo.h>
 #include <fcntl.h>
+#include <mach-o/dyld.h>
 #include <os/lock.h>
 #include <signal.h>
 #include <string.h>
@@ -148,6 +150,12 @@ static void WKLogSignal(int number) {
     if (WKLogDescriptor >= 0) {
         ssize_t ignored = write(WKLogDescriptor, text, length);
         (void)ignored;
+        // Fork: where it happened. backtrace() and backtrace_symbols_fd() write without
+        // allocating on Darwin; with the "executable loaded at" line written at start, each
+        // address maps to a place in the shipped binary.
+        void *frames[48];
+        int count = backtrace(frames, 48);
+        backtrace_symbols_fd(frames, count, WKLogDescriptor);
     }
     // Hand the signal back to the system, so the crash report is still written and
     // the behaviour of the process is unchanged: this only adds a line.
@@ -176,6 +184,9 @@ void WKLogStart(void) {
               getpid());
         WKLog("host", @"arguments: %@", [NSProcessInfo.processInfo.arguments componentsJoinedByString:@" "]);
         WKLog("host", @"log file: %@", WKLogPath());
+        // Fork: lets a crash backtrace's addresses be mapped back to the binary.
+        WKLog("host", @"executable loaded at %p (slide 0x%lx)",
+              (const void *)_dyld_get_image_header(0), (unsigned long)_dyld_get_image_vmaddr_slide(0));
 
         // What this build carries, said once and in the open. This is the app's own evidence
         // that the packaged bundle holds the licences it is obliged to hold, and

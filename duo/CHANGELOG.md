@@ -21,8 +21,10 @@ correctness.
   so it works with "iOS on Duo").
 - **Kept:** the fork's reader for large add-on manifests. Upstream fixed one of the two places
   that read them; the fork's covers both.
-- The cleanup of the session kept by the fork's own 2026-11-25 Stay signed in now removes only
-  that old store, once; upstream's switch of the same name is left alone.
+- The fork's one-time cleanup of the session its own 2026-11-25 Stay signed in kept is removed:
+  the first synced build crashed the launcher at every start on the Duo, and that cleanup (a
+  WebKit call made at launch) is the main suspect. The crash handler now also logs a backtrace,
+  and the executable's load address at start, so a crash names its place.
 
 ### Changed
 
