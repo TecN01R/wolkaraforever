@@ -18,23 +18,6 @@
     BOOL _silent;
 }
 
-// Fork: builds from 2026-11-25 to 2026-11-26 kept Battle.net's web session in a WebKit store of
-// their own (6B1D2C0A-...), which nothing in this build uses or clears. It is removed once, at
-// the first launch after updating. Upstream's Stay signed in uses its own store (471E22A7-...) and
-// the same switch name, so the switch is left alone. Deferred to the main queue, as +load runs
-// before the application exists.
-+ (void)load {
-    static NSString *const done=@"WolkaraForkOldSessionStoreRemoved";
-    if ([NSUserDefaults.standardUserDefaults boolForKey:done]) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSUUID *identifier=[[NSUUID alloc] initWithUUIDString:@"6B1D2C0A-5E0F-4C1B-9A57-3D2B8E64F0A1"];
-        [WKWebsiteDataStore removeDataStoreForIdentifier:identifier completionHandler:^(NSError *error) {
-            // A store that was never created is not an error worth trying again for.
-            [NSUserDefaults.standardUserDefaults setBool:YES forKey:done];
-            if (!error) WKLog("battle-login", @"removed the session an earlier fork build kept on this device");
-        }];
-    });
-}
 static NSString *const StaySignedInKey=@"WoWBrowserLoginStaySignedIn";
 static NSString *const KeptSessionKey=@"WoWBrowserLoginSessionKept";
 // Fixed so the same on-disk store is found on every launch; nothing else uses it.
