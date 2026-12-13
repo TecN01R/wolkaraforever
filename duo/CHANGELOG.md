@@ -9,6 +9,15 @@ a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
+## 2026-12-13
+
+### Upstream sync
+
+- **2 upstream commits merged** (to `17921bb`, 2026-12-06): separate sensitivity sliders for the
+  movement and camera sticks in the touch controller settings (default 100%, the same response as
+  before), and a fix to upstream's hosted test run. No fork patch changed. Not yet tried on the
+  device.
+
 ## 2026-12-04
 
 ### Upstream sync
