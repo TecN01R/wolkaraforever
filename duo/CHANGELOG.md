@@ -32,8 +32,9 @@ correctness.
   that read them; the fork's covers both.
 - The fork's one-time cleanup of the session its own 2026-11-25 Stay signed in kept is removed:
   the first synced build crashed the launcher at every start on the Duo, and that cleanup (a
-  WebKit call made at launch) is the main suspect. The crash handler now also logs a backtrace,
-  and the executable's load address at start, so a crash names its place.
+  WebKit call made at launch) was the main suspect. The crash handler now also logs a backtrace,
+  and the executable's load address at start, so a crash names its place. *Seen on the Duo
+  (2026-12-05, from its log): without that cleanup, the launcher started ten times with no crash.*
 
 ### Changed
 
