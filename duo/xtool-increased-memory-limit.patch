@@ -1,8 +1,8 @@
 diff --git a/Sources/XKit/DeveloperServices/App IDs/Entitlements/DeveloperServicesCapability.swift b/Sources/XKit/DeveloperServices/App IDs/Entitlements/DeveloperServicesCapability.swift
-index 05aad38..31e89d8 100644
+index 610bf81..2c6fdb4 100644
 --- a/Sources/XKit/DeveloperServices/App IDs/Entitlements/DeveloperServicesCapability.swift	
 +++ b/Sources/XKit/DeveloperServices/App IDs/Entitlements/DeveloperServicesCapability.swift	
-@@ -158,3 +158,33 @@ extension WiFiAwareEntitlement: EntitlementWithCapability {
+@@ -164,3 +164,33 @@ extension WiFiAwareEntitlement: EntitlementWithCapability {
          DeveloperServicesCapability(rawName: "WIFI_AWARE", isFree: false)
      }
  }
@@ -37,19 +37,19 @@ index 05aad38..31e89d8 100644
 +    }
 +}
 diff --git a/Sources/XKit/Model/Entitlements/EntitlementTypes.swift b/Sources/XKit/Model/Entitlements/EntitlementTypes.swift
-index 7bc1ea5..542c95c 100644
+index 1ecbcbe..59d7e84 100644
 --- a/Sources/XKit/Model/Entitlements/EntitlementTypes.swift
 +++ b/Sources/XKit/Model/Entitlements/EntitlementTypes.swift
-@@ -30,6 +30,8 @@ extension EntitlementContainer {
-         HomeKitEntitlement.self,
+@@ -31,6 +31,8 @@ extension EntitlementContainer {
          HealthKitEntitlement.self,
          AppleSignInEntitlement.self,
+         NFCReaderSessionFormatsEntitlement.self,
 +        IncreasedMemoryLimitEntitlement.self,
 +        ExtendedVirtualAddressingEntitlement.self,
      ]
  }
  
-@@ -200,3 +202,17 @@ public struct HealthKitEntitlement: Entitlement, RawRepresentable {
+@@ -216,3 +218,17 @@ public struct HealthKitEntitlement: Entitlement, RawRepresentable {
      public var rawValue: Bool
      public init(rawValue: Bool) { self.rawValue = rawValue }
  }

@@ -91,8 +91,9 @@ about half the memory.
 ```
 
 Choose **Password** (the free-account option), then enter your Apple ID, password and the
-two-factor code. Your credentials go only to Apple. Nothing is uploaded anywhere else, and
-nothing goes to GitHub.
+two-factor code. Your Apple ID and password go only to Apple, and nothing goes to GitHub. Apple also
+wants headers that identify a Mac ("anisette" data); xtool gets those from a public server run by
+SideStore, `https://ani.sidestore.io`. Set `XTL_OMNISETTE_URL` to use another one.
 
 ## Step 3: install the app
 
@@ -199,6 +200,7 @@ started on mobile data.
 | `install: the phone is not reachable` | Use a data USB cable, unlock the phone, tap **Trust**. Check with `pymobiledevice3 usbmux list`. |
 | The AppImage fails with a `libfuse.so.2` error | Install FUSE 2 (`sudo apt install libfuse2t64` on Ubuntu 24.04+), or run it with `APPIMAGE_EXTRACT_AND_RUN=1`. |
 | `increased-memory-limit NOT in the profile` | You signed with stock xtool. Use `xtool-duo` from step 1, then run step 3 again. |
+| `keyNotFound ... X-Apple-I-MD-M` while signing | Your `xtool-duo` is older than 2026-12-25 and its sign-in server no longer works for it. Download it again (step 1). If a new one fails while signing in, the server may be down: try again later or set `XTL_OMNISETTE_URL`. |
 | **JIT Not Enabled** when you tap Play | Connect LocalDevVPN and try again. If it says the pairing is missing, run step 5. |
 | JIT stops at "Reaching the device" | LocalDevVPN is off, or you're on mobile data: follow the app's message (see above). |
 | The app doesn't open after a few days | The 7-day signature ran out. Do the weekly renewal. |
