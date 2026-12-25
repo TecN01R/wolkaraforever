@@ -26,10 +26,10 @@
 # reported as N MiB; the device has D MiB"; and "[native] guest memory query <which> capped at
 # N MiB" once for each query the game actually makes. Experimental: personal branch only.
 diff --git a/runtime/NativeGuest.m b/runtime/NativeGuest.m
-index 6ff78a8..4a90a2a 100644
+index 1ee1cd7..039cb02 100644
 --- a/runtime/NativeGuest.m
 +++ b/runtime/NativeGuest.m
-@@ -53,6 +53,9 @@ static NativeCodeMemory local_quarantine;
+@@ -62,6 +62,9 @@ static NativeCodeMemory local_quarantine;
  #include <mach/mach_time.h>
  static atomic_bool initialization_attempted;
  static unsigned software_cpu_limit;
@@ -39,7 +39,7 @@ index 6ff78a8..4a90a2a 100644
  // One line per initializer is tracing, not operation: the client records more than thirteen
  // thousand of them, and every line is a synchronous, unbuffered stderr write on the path that
  // is trying to start the game. Kept behind a switch because this sequence is the first thing
-@@ -779,6 +782,7 @@ static ssize_t guest_sendto(int, const void *, size_t, int, const struct sockadd
+@@ -964,6 +967,7 @@ static ssize_t guest_sendto(int, const void *, size_t, int, const struct sockadd
  static ssize_t guest_recvfrom(int, void *, size_t, int, struct sockaddr *, socklen_t *);
  static int guest_sysctlbyname(const char *, void *, size_t *, void *, size_t);
  static int guest_sysctl(int *, u_int, void *, size_t *, void *, size_t);
@@ -47,7 +47,7 @@ index 6ff78a8..4a90a2a 100644
  static long guest_sysconf(int);
  static int guest_uname(struct utsname *);
  static int guest_gethostname(char *, size_t);
-@@ -894,6 +898,7 @@ static void *hook(const char *name) {
+@@ -1141,6 +1145,7 @@ static void *hook(const char *name) {
      }
      HOOK("sysctlbyname",guest_sysctlbyname);
      HOOK("sysctl",guest_sysctl); HOOK("sysconf",guest_sysconf);
@@ -55,7 +55,7 @@ index 6ff78a8..4a90a2a 100644
      HOOK("pthread_jit_write_protect_np",guest_jit_protect); HOOK("__clear_cache",guest_clear_cache);
  #undef HOOK
      return NULL;
-@@ -1313,6 +1318,8 @@ static int guest_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, voi
+@@ -1612,6 +1617,8 @@ static int guest_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, voi
      if(!result && gsv_enabled() && oldlenp && !newp && !newlen &&
         ng_limit_cpu_answer(name,oldp,*oldlenp,software_cpu_limit))
          log_once("[software-vm] guest CPU topology query %s capped at %u\n",name,software_cpu_limit);
@@ -64,7 +64,7 @@ index 6ff78a8..4a90a2a 100644
      if (result && name && !strcmp(name,"machdep.cpu.brand_string") && oldp && oldlenp && !newp) {
          const char *chip=guest_chip_name();
          size_t need=strlen(chip)+1;
-@@ -1349,6 +1356,9 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
+@@ -1648,6 +1655,9 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
      if(!result && gsv_enabled() && oldlenp && !newp && !newlen &&
         ng_limit_cpu_answer(cpu,oldp,*oldlenp,software_cpu_limit))
          log_once("[software-vm] guest numeric CPU topology query %s capped at %u\n",cpu,software_cpu_limit);
@@ -74,7 +74,7 @@ index 6ff78a8..4a90a2a 100644
      if(trace_guest && cpu) {
          int value=0;
          if(!result && oldp && oldlenp && *oldlenp==sizeof value) memcpy(&value,oldp,sizeof value);
-@@ -1356,6 +1366,83 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
+@@ -1655,6 +1665,83 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
      }
      errno=saved;return result;
  }
@@ -158,14 +158,14 @@ index 6ff78a8..4a90a2a 100644
  static long guest_sysconf(int name) {
      long value=sysconf(name);int saved=errno;
      if(gsv_enabled()) value=ng_limit_cpu_sysconf(name,value,software_cpu_limit);
-@@ -1939,6 +2026,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
+@@ -2449,6 +2536,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
              LOG("[native] virtual-memory budget of %llu MB for large reservations (TOLKARA_VM_BUDGET_MB; experimental)\n",megabytes);
          }
      }
 +    install_guest_memory_cap();
      if([NSProcessInfo.processInfo.arguments containsObject:@"--sample-native"]) signal_log_fd=open([[NSHomeDirectory() stringByAppendingPathComponent:@"Documents/native-signal.log"] fileSystemRepresentation],O_WRONLY|O_CREAT|O_TRUNC,0600);
      shader_wait_pending=dlsym(RTLD_DEFAULT,"AKShaderWaitPending");
-     for (size_t i=0;i<carried.count;i++) {
+     for (size_t k=0;k<process_slots;k++)
 diff --git a/runtime/NativeGuestPolicy.h b/runtime/NativeGuestPolicy.h
 index 7bb9217..ba0cacf 100644
 --- a/runtime/NativeGuestPolicy.h

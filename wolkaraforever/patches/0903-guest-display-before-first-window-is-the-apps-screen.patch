@@ -12,7 +12,7 @@
 # Now the fallback is the window scene's coordinate space and screen, read on the main thread,
 # where the guest's startup runs. Which scene: the one the player is using, ranked (application
 # role, then the key window's scene, then foreground-active, then foreground) rather than the
-# first of connectedScenes, which is an unordered set; -ak_orderFront takes its scene by the same
+# first of connectedScenes, which is an unordered set; the window (-ak_prepareWindow) takes its scene by the same
 # rule, so the answer does not change when the window appears. A question from another thread
 # gets the main thread's last answer; only before the main thread has answered, or before there
 # is a window scene, is it UIScreen.mainScreen's, exactly as before. The first time the two
@@ -52,7 +52,7 @@ index 0000000..f4ba043
 +// scene on an external display), "the first one" is arbitrary, so the choice is ranked: a scene
 +// of the application role (not an external display's), then one holding the key window (the
 +// launcher's window the player pressed Play in), then the foreground-active one, then a
-+// foreground one. -ak_orderFront and the fallback below both ask this, so the geometry the guest
++// foreground one. -ak_prepareWindow and the fallback below both ask this, so the geometry the guest
 +// is told before its window exists is the geometry the window then has.
 +static inline UIWindowScene *AKGuestWindowScene(void) {
 +    UIWindowScene *best = nil;
@@ -76,7 +76,7 @@ index 0000000..f4ba043
 +// which is the device's one screen on every iPhone and iPad - but on the iPhone Duo it is the
 +// cover screen (466 x 678 points) even while the app runs unfolded on the inner one, so the
 +// game measured the wrong screen. The window scene the app is on is the answer Apple points to
-+// (UIScreen.mainScreen is deprecated in its favour), and it is the scene -ak_orderFront puts the
++// (UIScreen.mainScreen is deprecated in its favour), and it is the scene -ak_prepareWindow puts the
 +// window on and seeds the geometry from, so the answer does not change when the window appears.
 +//
 +// UIKit is read on the main thread only, where the guest's startup runs. A question from another
@@ -119,7 +119,7 @@ index 0000000..f4ba043
 +    if (refresh) *refresh = rate;
 +}
 diff --git a/translation/AppKit/AppKit.m b/translation/AppKit/AppKit.m
-index dd8166c..0a582e4 100644
+index 5638aac..96a422b 100644
 --- a/translation/AppKit/AppKit.m
 +++ b/translation/AppKit/AppKit.m
 @@ -6,6 +6,7 @@
@@ -130,9 +130,9 @@ index dd8166c..0a582e4 100644
  #import "TouchAreas.h"
  #import "TouchGamepad.h"
  #import "BackgroundHold.h"
-@@ -1510,9 +1511,9 @@ static void logLayer(CALayer *layer,unsigned depth) {
- - (void)ak_orderFront {
-     BOOL wasKey=self.keyWindow;
+@@ -1763,9 +1764,9 @@ static void logLayer(CALayer *layer,unsigned depth) {
+ - (BOOL)ak_prepareWindow {
+     if (_processExited) return NO;
      if (!_uiWindow) {
 -        UIWindowScene *scene = nil;
 -        for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
@@ -140,8 +140,8 @@ index dd8166c..0a582e4 100644
 +        // The scene the player is using, by the same rule the display fallback answered with
 +        // before this window existed (AKGuestDisplayFallback.h), not the set's arbitrary first.
 +        UIWindowScene *scene = AKGuestWindowScene();
-         if (!scene) { AKLog(@"makeKeyAndOrderFront: no UIWindowScene connected"); return; }
-         _uiWindow = [[UIWindow alloc] initWithWindowScene:scene];
+         if (!scene) { AKLog(@"show window: no UIWindowScene connected"); return NO; }
+         _uiWindow = [[AKGuestUIWindow alloc] initWithWindowScene:scene];
          // A resizable phone can have a scene larger than UIScreen.bounds. Seed
 diff --git a/translation/AppKit/Screens.m b/translation/AppKit/Screens.m
 index 8915efd..ab83d76 100644
@@ -183,7 +183,7 @@ index 8915efd..ab83d76 100644
  - (NSString *)localizedName { return @"iPad display"; }
  @end
 diff --git a/translation/CoreGraphics/Displays.m b/translation/CoreGraphics/Displays.m
-index 0517d9e..bc14809 100644
+index a30e3b7..d4d7df8 100644
 --- a/translation/CoreGraphics/Displays.m
 +++ b/translation/CoreGraphics/Displays.m
 @@ -1,6 +1,7 @@

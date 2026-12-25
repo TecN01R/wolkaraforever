@@ -8,6 +8,10 @@ Include the affected version, a minimal reproduction, and relevant device/OS inf
 
 Security reports are in scope when they affect parser memory safety, pairing-key confidentiality, the private Developer-service route, debugger detachment before guest entry, Local-signing page verification, or execution-mode boundaries. Gameplay automation, integrity bypasses, and game-code modification are not supported project work.
 
+The product layer preserves application allocator forwarding but removes the upstream
+operator-delete heap-byte diagnostic. Setting `TOLKARA_OPERATOR_NEW_TRACE` cannot enable
+heap inspection or allocation dumps in a prepared WolkaraForever build.
+
 ## This fork (TecN01R/wolkaraforever)
 
 The contact above belongs to the upstream project. Report a problem there only if it also affects

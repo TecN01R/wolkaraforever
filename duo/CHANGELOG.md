@@ -9,6 +9,29 @@ a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
+## 2026-12-25
+
+### Upstream sync
+
+- **248 upstream commits merged** (to `aca291e`, 2026-12-22, upstream's XMAS 1.3): Tolkara
+  `edc3628` with reworked touch and mouse input, a shorter Play check when the launcher has just
+  checked for updates, add-on update fixes, a closing page that fits a phone, the **Stay signed in**
+  switch inside the Battle.net login sheet, and Steam left out of the product.
+- **Patch 0903 refitted** (the game is told about the screen the app is on): upstream moved the code
+  it changes. Same behavior.
+- Upstream no longer attaches an `.ipa` to its releases and its `check_layers.sh` now refuses any
+  workflow that does. This fork's `duo-ipa` and `xtool-duo` workflows still do, so that check fails
+  here.
+- Not yet tried on the device.
+
+### Fixed
+
+- **xtool-duo is now xtool 1.26.0** plus the same memory-limit patch. The older one stopped signing:
+  the server it asked for Apple's sign-in headers ("anisette" data) answered that it had to be set up
+  again, which xtool showed as `keyNotFound ... X-Apple-I-MD-M`. xtool 1.26.0 uses SideStore's
+  server, and `XTL_OMNISETTE_URL` names another one. **Download xtool-duo again** if you see that
+  error.
+
 ## 2026-12-13
 
 ### Upstream sync

@@ -17,6 +17,8 @@
 #import "BatterySaverOptionsViewController.h"
 #import "AddonDiagnosticsViewController.h"
 #import "Updater.h"
+#import "CASC.h"
+#import "UpdateLock.h"
 #import "../App/LaunchProgressView.h"
 #import "../Controller/ControllerInspector.h"
 #import "../Input/InputRouter.h"
@@ -246,6 +248,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     NSString *_region, *_locale;
     NSError *_error;
     NSDate *_checkedAt;
+    NSTimeInterval _readyUntil;
     NSUInteger _generation;
     BOOL _busy, _updating, _updateError, _starting, _running, _browserSignInPresented;
     // A Forever UI file operation is running (backup, reset, restore, gamepad).
@@ -270,6 +273,9 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     UIProgressView *_progressBar;
     CAGradientLayer *_background;
     UIStackView *_columns;
+    UIScrollView *_homeScroll;
+    BOOL _revealStartupStatus;
+    BOOL _startupRevealScheduled;
     NSLayoutConstraint *_markWidth;
     UIStackView *_gridRow1, *_gridRow2, *_gridRow3, *_topRow;
     UILabel *_stateLabel, *_detailLabel, *_versionLabel;
@@ -305,7 +311,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     _region=[defaults stringForKey:@"WoWRegion"]?:@"eu";
     if (![@[@"eu",@"us",@"kr",@"tw",@"cn"] containsObject:_region]) _region=@"eu";
     _locale=[defaults stringForKey:@"WoWLocale"]?:TKWoWDefaultLocale(_product);
-    if (![@[@"enUS",@"frFR",@"esES",@"deDE"] containsObject:_locale]) _locale=@"enUS";
+    if (![@[@"enUS",@"frFR",@"esES",@"deDE",@"zhCN"] containsObject:_locale]) _locale=@"enUS";
     return self;
 }
 - (UIButton *)button:(NSString *)identifier action:(SEL)action {
@@ -573,6 +579,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     _columns.alignment=UIStackViewAlignmentFill;
 
     UIScrollView *scroll=[UIScrollView new]; scroll.accessibilityIdentifier=@"wow.scroll";
+    _homeScroll=scroll;
     scroll.translatesAutoresizingMaskIntoConstraints=NO; [self.view addSubview:scroll];
     _columns.translatesAutoresizingMaskIntoConstraints=NO; [scroll addSubview:_columns];
     [NSLayoutConstraint activateConstraints:@[
@@ -613,6 +620,14 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     self.navigationController.navigationBar.tintColor=Gold();
 }
+- (void)revealStartupStatusRegion {
+    if (!_revealStartupStatus || (!_starting && !_startupFailure.length) || !_homeScroll.window) return;
+    UIView *last = _starting ? _launchProgress : _diagnosticsButton;
+    if (last.hidden) return;
+    CGRect target = CGRectUnion([_detailLabel convertRect:_detailLabel.bounds toView:_homeScroll],
+        [last convertRect:last.bounds toView:_homeScroll]);
+    [_homeScroll scrollRectToVisible:CGRectInset(target, 0, -8) animated:NO];
+}
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     _background.frame=self.view.bounds;
@@ -636,6 +651,19 @@ static dispatch_queue_t TKForeverUIQueue(void) {
         NSString *title=WKLocalizedFormat(@"home.performance.renderProfile",[self renderProfileDescription]);
         if (![_renderProfileButton.configuration.title isEqual:title])
             [self configureButton:_renderProfileButton title:title filled:NO];
+    }
+    if (_revealStartupStatus && (_starting || _startupFailure.length) && _homeScroll.window) {
+        [self revealStartupStatusRegion];
+        // Stack-view intrinsic sizes can settle after this callback, especially
+        // when a large-text page is first attached. Coalesce one follow-up turn.
+        if (!_startupRevealScheduled) {
+            _startupRevealScheduled=YES;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self.view layoutIfNeeded];
+                [self revealStartupStatusRegion];
+                self->_startupRevealScheduled=NO;
+            });
+        }
     }
 }
 // Two consecutive unclean iPad touch starts return the picker to iPadOS and show one notice.
@@ -676,7 +704,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     // A pending Play action, however, must not launch after the user leaves.
     _launchWhenReady=NO;
 }
-- (void)background:(NSNotification *)note { (void)note; _sawActive=NO; [self pauseCheck]; }
+- (void)background:(NSNotification *)note { (void)note; _sawActive=NO; _readyUntil=0; [self pauseCheck]; }
 // Whether this page may act as if the user is looking at it. A device answers that with
 // applicationState; a fixture, which simctl keeps in an Inactive state for its whole life,
 // answers with the notification it posts. Both are the same question, and the notification is
@@ -690,6 +718,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     _checkOwnsIdleTimer=NO;
 }
 - (void)cancel {
+    _readyUntil=0;
     [_client cancel]; _client=nil; _generation++; _busy=NO; _updating=NO; _launchWhenReady=NO;
     [self releaseCheckIdleTimer];
 }
@@ -764,6 +793,21 @@ static dispatch_queue_t TKForeverUIQueue(void) {
                 installation=TKWoWInspectInstallation(self->_library,product,plan);
             }
         }
+        // Migrate the existing receipt once, without reading any game payload.
+        NSString *probeKey=@"WoWReceiptProbeGeneration1";
+        if (installation.state==TKWoWInstallationReady && installation.app && !client.cancelled && ![NSUserDefaults.standardUserDefaults boolForKey:probeKey]) {
+            NSString *work=[self->_library workingDirectoryForApp:installation.app error:NULL];
+            NSString *root=work.stringByDeletingLastPathComponent;
+            int lock=root?TKWoWAcquireUpdateLock(root,NULL):-1;
+            if (lock>=0) {
+                NSDictionary *stats=nil;
+                @try { stats=TKWoWCASCUpgradeVerification([root stringByAppendingPathComponent:@"Data/data"]); }
+                @finally { TKWoWReleaseUpdateLock(lock); }
+                WKLog("wow", @"receipt total=%@ exact=%@ metadata=%@ generation=%@ staleCtime=%@", stats[@"total"],
+                      stats[@"exact"], stats[@"metadata"], stats[@"supported"], stats[@"ctimeOnly"]);
+                [NSUserDefaults.standardUserDefaults setBool:YES forKey:probeKey];
+            }
+        }
         BOOL updateAttempted=plan && (install || installation.state==TKWoWInstallationOutdated) && !client.cancelled;
         if(updateAttempted) {
             __block NSString *lastPhase=nil;
@@ -836,6 +880,9 @@ static dispatch_queue_t TKForeverUIQueue(void) {
             if (generation!=self->_generation) return;
             self->_plan=plan; self->_installation=installation; self->_error=error;
             [self releaseCheckIdleTimer];
+            if (!error && !client.cancelled && installation.state==TKWoWInstallationReady && installation.app &&
+                [self inFront] && [product isEqual:self->_product] && [region isEqual:self->_region] && [locale isEqual:self->_locale])
+                self->_readyUntil=NSProcessInfo.processInfo.systemUptime+30;
             self->_checkedAt=plan?NSDate.date:nil; self->_busy=NO; self->_updating=NO; self->_updateError=updateAttempted && error; [self render];
             WKLog("wow", @"checked: state=%ld error=%@", (long)installation.state, error.localizedDescription ?: @"none");
             // Returning from the background or changing edition invalidates this request.
@@ -879,6 +926,13 @@ static dispatch_queue_t TKForeverUIQueue(void) {
     }
     if (_installation.state!=TKWoWInstallationReady) return;
     if (_executionMode==TKExecutionModeNone) return;
+    // Reuse only this foreground check. Session and device authentication still run.
+    if (_installation.app && _readyUntil>NSProcessInfo.processInfo.systemUptime &&
+        self.view.window && self.navigationController.topViewController==self && [self inFront]) {
+        WKLog("wow", @"Play using recent ready check");
+        [self launchReadyApp:_installation.app];
+        return;
+    }
     [self checkForUpdatesAndLaunch:YES];
 }
 - (void)repairInstallation {
@@ -1465,7 +1519,10 @@ static dispatch_queue_t TKForeverUIQueue(void) {
 }
 - (void)turnOffStaySignedIn {
     if (![self browserLoginAllowed]) return;
+    _browserSignInPresented=YES;
+    [self render];
     [TKBattleNetBrowser setStaySignedIn:NO completion:^{
+        self->_browserSignInPresented=NO;
         [self render];
         [self presentMessage:WKLocalized(@"login.stay.off.title") message:WKLocalized(@"login.stay.off.message")];
     }];
@@ -1545,6 +1602,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
         self->_browserSignInPresented=NO;
         if (generation!=self->_generation || ![self inFront] || !self.view.window ||
             self.navigationController.topViewController!=self) {
+            [TKBattleNetSession clear];
             WKLog("battle-login", @"kept sign-in result not used: the app or page changed meanwhile");
             [self render];
             return;
@@ -1578,6 +1636,7 @@ static dispatch_queue_t TKForeverUIQueue(void) {
         self->_browserSignInPresented=NO;
         if (received && generation==self->_generation && [self inFront] && self.view.window &&
             self.navigationController.topViewController==self) [self primaryAction];
+        else [TKBattleNetSession clear];
     };
     UINavigationController *navigation=[[UINavigationController alloc] initWithRootViewController:browser];
     navigation.modalInPresentation=YES;
@@ -2731,7 +2790,7 @@ static NSString *ElementLabel(NSString *element) {
         if (![TKForeverUI applyStoredGamepadUIInWorkingDirectory:directory error:&error])
             WKLog("ui", @"gamepad UI: not applied before start: %@", error.localizedDescription?:@"unknown reason");
     }
-    [self cancel]; _starting=YES; _running=NO; _startupFailure=nil;
+    [self cancel]; _starting=YES; _running=NO; _startupFailure=nil; _revealStartupStatus=YES;
     _detailLabel.text=WKLocalized(@"home.status.starting.detail");
     _diagnosticsButton.hidden=YES;
     [self render]; [_launchProgress start];
@@ -2739,8 +2798,10 @@ static NSString *ElementLabel(NSString *element) {
 }
 - (void)finishStartupWithMessage:(NSString *)message failed:(BOOL)failed {
     _starting=NO; _running=NO; _startupFailure=failed?message:nil;
+    _revealStartupStatus=failed;
     [_launchProgress stop]; _diagnosticsButton.hidden=!failed;
     [self render];
+    [self.view setNeedsLayout]; [self.view layoutIfNeeded];
 }
 // Called when the guest's own window appears. Until then the page says it is
 // starting; from here the game is running, not loading.

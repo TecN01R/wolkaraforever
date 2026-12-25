@@ -26,10 +26,10 @@
 #
 # Experimental: personal branch only.
 diff --git a/runtime/NativeGuest.m b/runtime/NativeGuest.m
-index 4a90a2a..eb21896 100644
+index 039cb02..09fc6f8 100644
 --- a/runtime/NativeGuest.m
 +++ b/runtime/NativeGuest.m
-@@ -39,6 +39,8 @@ static NativeCodeMemory local_quarantine;
+@@ -48,6 +48,8 @@ static NativeCodeMemory local_quarantine;
  #include <spawn.h>
  #include <arpa/inet.h>
  #include <netinet/in.h>
@@ -38,17 +38,17 @@ index 4a90a2a..eb21896 100644
  #include <poll.h>
  #include <sys/socket.h>
  #include <sys/sysctl.h>
-@@ -868,8 +870,7 @@ static void *hook(const char *name) {
+@@ -1115,8 +1117,7 @@ static void *hook(const char *name) {
          HOOK("realpath",guest_realpath); HOOK("realpath$DARWIN_EXTSN",guest_realpath_extsn);
          if (trace_guest) HOOK("readdir",guest_readdir);
      }
--    if (trace_guest || network_health) HOOK("socket",guest_socket);
--    if (network_health) HOOK("close",guest_close);
+-    if (trace_guest || atomic_load(&network_health)) HOOK("socket",guest_socket);
+-    if (atomic_load(&network_health)) HOOK("close",guest_close);
 +    HOOK("socket",guest_socket); HOOK("close",guest_close);  // patch 0906: always, for the connection log
      if (trace_guest) { HOOK("mkdir",guest_mkdir); HOOK("getenv",guest_getenv);
          HOOK("connect",guest_connect);
          HOOK("getsockopt",guest_getsockopt); HOOK("setsockopt",guest_setsockopt);
-@@ -1239,16 +1240,96 @@ static char *guest_realpath_extsn(const char *path, char *resolved) { return tra
+@@ -1538,16 +1539,96 @@ static char *guest_realpath_extsn(const char *path, char *resolved) { return tra
  static unsigned trace_tid(void);
  // Sockets, under --trace-guest: who the guest tries to talk to (a Galaxy
  // client's local socket, an HTTPS endpoint) says what a failed sign-in needed.
@@ -132,7 +132,7 @@ index 4a90a2a..eb21896 100644
 +    }
 +}
  static int guest_socket(int domain, int type, int protocol) {
-     int fd=network_health ? nh_socket(domain,type,protocol) : socket(domain,type,protocol);
+     int fd=atomic_load(&network_health) ? nh_socket(domain,type,protocol) : socket(domain,type,protocol);
      int code=errno;
 +    track_socket(fd,domain,type);
      if (trace_guest) {
@@ -141,21 +141,21 @@ index 4a90a2a..eb21896 100644
      }
      return fd;
  }
--static int guest_close(int fd) { return network_health ? nh_close(fd) : close(fd); }
-+static int guest_close(int fd) { untrack_socket(fd); return network_health ? nh_close(fd) : close(fd); }
+-static int guest_close(int fd) { return atomic_load(&network_health) ? nh_close(fd) : close(fd); }
++static int guest_close(int fd) { untrack_socket(fd); return atomic_load(&network_health) ? nh_close(fd) : close(fd); }
  static int guest_connect(int fd, const struct sockaddr *address, socklen_t size) {
      int result=connect(fd,address,size);
      int code=errno;
-@@ -1951,6 +2032,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
+@@ -2447,6 +2528,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
      }
      trace_guest=[NSProcessInfo.processInfo.arguments containsObject:@"--trace-guest"];
      if (trace_guest) LOG("[native] tracing failed file access, created directories, getenv, sockets and the calls dlsym hands out (--trace-guest)\n");
 +    start_connection_log();
-     if (network_health) {
+     if (atomic_load(&network_health)) {
          nh_start(log,15*60);
          LOG("[native] network health: anonymous TCP counters, max 900 seconds\n");
 diff --git a/translation/Metal/Devices.m b/translation/Metal/Devices.m
-index aba85a9..7e0a626 100644
+index aba85a9..71a2f13 100644
 --- a/translation/Metal/Devices.m
 +++ b/translation/Metal/Devices.m
 @@ -8,6 +8,7 @@

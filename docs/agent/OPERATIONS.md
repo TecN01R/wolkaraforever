@@ -12,6 +12,20 @@ restarting anything this run did not start - including "read-only" probes such a
 not repaired by hand and not routed around. `AGENTS.md` carries the same rule; it was broken on
 2026-11-21 and is recorded here so it cannot be argued away.
 
+Never enroll, re-enroll or forget the developer-service pairing, and never do USB enrollment: no
+`tools/enroll.sh`, no `--prepare-authorization-import`, `--import-authorization-enrollment`,
+`--expected-device`, `--expected-enrollment-fingerprint` or `--forget-authorization-enrollment`,
+and no edit or delete of the Keychain enrollment, its marker or its reference. `install.sh` and
+`after_install.sh` never enroll. A pairing failure is reported, not repaired by re-enrolling. The
+iPad is always left running the latest `origin/main` build installed by `wolkaraforever/tools/install.sh`.
+`check_layers.sh` fails if the layer or the app gains any way to forget or clear the enrollment, and
+`tests/test_after_install.sh` proves no execution mode runs `tools/enroll.sh`.
+
+Releases are source tags and release notes only. Never attach an `.ipa` (or any other build
+artifact) to a release and never run an IPA release workflow; users who want the unsigned
+External JIT package build their own from source with `package_altstore_ipa.sh`/`package_ipa.sh`.
+`check_layers.sh` fails if a workflow attaches an IPA to a release.
+
 | Task | Command |
 | --- | --- |
 | Prepare and validate assembly | `prepare.sh`, `apply.sh`, `overlay_map.sh`, `check_layers.sh`, `update_tolkara.sh --check`, `adopt.sh` |
@@ -25,6 +39,7 @@ not repaired by hand and not routed around. `AGENTS.md` carries the same rule; i
 | Documentation, assets and repository gates | `generate_agent_docs.py`, `check_agent_docs.sh`, `check_docs.sh`, `check_localization.py`, `check_origin.sh`, `make_wolkaraforever_icon.py` |
 | Tests | `test_*.sh` beside the tools and `tests/test_*.sh` under them; `test_emulation.sh` runs the sweep |
 | Cleanup | `clear_validation_reports.sh` |
+| Legacy lifecycle-lease recovery | `recover_simulator_lease.sh --inspect <original-guard-log>`; explicitly quarantine with `--quarantine-legacy <original-guard-log>` only for the abandoned legacy run |
 | Shared internals | `env.sh` (reads `local.env`), `xcrun_device_timeout.sh` (a bounded `devicectl` shim) |
 
 Execution mode is decided by `TOLKARA_MODE` (`developer-service`, `local-signing`, or empty, which
@@ -34,7 +49,82 @@ the mode chooser takes `external-jit` only in the `TolkaraDiagnostics` build, wh
 `package_ipa.sh` produces, and no post-install enrollment happens for it. [Build and run
 WolkaraForever](../BUILDING.md) is the human guide.
 
+The layer gate and prepare report resolve the committed subtree pin with `tolkara_pin.sh`,
+not the mutable `upstream/main` ref. The resolver verifies vendor-tree identity; modern
+two-parent imports also require matching parent and tree provenance. Fetching a newer upstream
+ref does not change the checked-out vendor pin.
+
+Never run or rerun a manual GitHub Actions workflow or job without a direct user request for
+that run. Local validation, installation, merge and release requests do not imply permission.
+
+For vendor updates, run `update_tolkara.sh --check` to fetch and compare without changing the
+checkout. Import only on a clean, named integration branch in a dedicated worktree with
+`update_tolkara.sh --commit <approved-SHA>`. It requires that exact upstream tip before the merge
+and again before committing. The resulting vendor-only merge has the prior product commit and
+actual upstream commit as its respective parents, and `HEAD:platform` equals the upstream root
+tree. The `git-subtree-dir` and `git-subtree-split` trailers remain CI-compatible;
+`tolkara-upstream-tree` records the exact tree. Run `check_layers.sh` separately, then reconcile
+and test the layer in separate commits. Never squash the vendor merge.
+
 Do not use raw device file operations. Do not uninstall or force-stop a user’s running app without explicit coordination. See [Installation](../INSTALLATION.md) for user-run setup.
+
+## Physical iPad QA
+
+Run from the repository root of the **exact candidate**. Before touching the iPad, check
+`git status --short` and `git rev-parse HEAD`. Finish any simulator or other build using the
+same prepared tree before starting device QA.
+
+1. Inventory with `wolkaraforever/tools/device_variables.sh --list` if the target is unclear.
+   Use the documented physical iPad; a paired but sleeping device may not be reachable.
+2. Run `wolkaraforever/tools/preflight.sh` in the candidate checkout. Check each result,
+   including the signing warning, not just the exit code. The layer tools load the ignored
+   root `local.env` of **this checkout**; a fresh worktree does not inherit another checkout's
+   file. If absent, first check the established device checkout on this Mac. Reuse its
+   verified private device configuration locally without echoing it, overwriting an existing
+   candidate config, or changing app identity. If the original file is gone, use the prior
+   install or migration record to identify the destination bundle and preserved enrollment
+   Keychain group. Cross-check the app and authorization extension against current local Xcode
+   provisioning for this iPad. Before writing a private replacement, run `preflight.sh --require-app`
+   with the verified settings and require the positive `app installed on the device` line; an
+   unreadable catalogue can warn without failing. A provisioning profile that permits a
+   wildcard Keychain group does not tell you which group the prior install used. If the identity
+   cannot be verified, report what is missing rather than guessing.
+   `device_variables.sh --write` populates only `DEVICE`. For first-time setup, follow
+   [Installation](../INSTALLATION.md); keep the existing bundle ID and Keychain group for
+   an update. A preflight warning about `DEVELOPMENT_TEAM` is still a signing prerequisite.
+3. With the iPad available and no live game or update in progress, run the full device report:
+
+   ```sh
+   wolkaraforever/tools/validate.sh --full --device --progress --out logs/validation/ipad-device.md
+   wolkaraforever/tools/validate.sh --status logs/validationchecks build and signing without
+   installing. If no guest executable is configured, use
+   `NATIVE_GUEST_SHIMS=GENERIC wolkaraforever/tools/install.sh --build-only` to check the
+   generic iOS build. A fallback to the generic destination is not an on-device test.
+  
+
+   Choose a fresh report path per SHA and attempt. The first command also runs the normal
+   validation rows; it is not a device-only shortcut. The device steps run `pilot.sh cycle`,
+   read the log from that launch, then run `device_matrix.sh`. Do not run the matrix a second
+   time merely to get its result. `install.sh --build-only` verifies signing only; it leaves
+   the device untouched. Do not use a force flag to bypass the live-app/update guards.
+4. Read the final report, not just the progress timeline. The matrix lists checks requiring
+   human interaction, a controller, a microphone, or a running game separately. Use the
+   [UI catalog](UI_CATALOG.md) and [Add-On Manager register](ADDON_MANAGER_ACTION_REGISTER.md)
+   for the manual checklist. Record only checks actually observed, confirm with `pilot.sh state`
+   and the documented launcher view that the normal launcher is running, and keep raw
+   evidence and private identifiers local.
+
+For local guide evidence, run the two matrix simulators sequentially:
+
+```sh
+SIMULATOR=ipad wolkaraforever/tools/capture_ui_guide.sh --out logs/validation/guide-ipad
+SIMULATOR=iphone wolkaraforever/tools/capture_ui_guide.sh --out logs/validation/guide-iphone
+```
+
+`--out` requires a Git-ignored directory below `logs/` or `build/`. With no
+arguments the tool regenerates the tracked guide set from the matrix iPad only.
+These are fixture captures, not physical-iPad evidence. Keep real-device captures
+local, without account, signing, pairing, or device details.
 
 ## Refresh when
 

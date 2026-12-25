@@ -17,6 +17,8 @@ below are upstream's; where they say `main`, this fork means `duo-baseline`.
   pull request; do not force-push a shared branch.
 - Rebase on current `main`, require review, resolve every conversation, and run the relevant
   checks before merge.
+- Never run or rerun a manual GitHub Actions workflow or job unless the user directly requests that run.
+  A local validation, install, merge, or release request is not that authorization.
 - Squash ordinary pull requests. A merge commit is reserved for an intentional integration
   branch. Do not mix upstream ingestion, product behavior, documentation-only work, and
   formatting cleanup in one pull request.
@@ -52,6 +54,28 @@ written here instead of left to judgement. These are prohibitions, not preferenc
 - **Do not escalate after breaking something.** Damage done by a stray command is not a licence
   for a bigger command. Report the breakage and stop.
 
+## Never enroll, re-enroll or forget the developer service (standing rule, 2026-12-21)
+
+The one-time developer-service enrollment is device state in the app's device-only Keychain (with
+its marker and reference in the app's UserDefaults). It is not part of an install, and no agent
+creates, replaces, forgets or deletes it. These are prohibitions, not preferences.
+
+- **No USB enrollment.** Never run `tools/enroll.sh` (in `platform/` or the prepared tree) and
+  never launch the app with `--prepare-authorization-import`, `--import-authorization-enrollment`,
+  `--expected-device`, `--expected-enrollment-fingerprint` or
+  `--forget-authorization-enrollment`. `install.sh`, `after_install.sh` and no other project
+  script enrolls a device or removes an enrollment.
+- **Never edit or clear the stored enrollment.** Do not delete the Keychain record, the
+  `TKEnrolledDeviceIdentifier` marker or the enrollment reference.
+- **A pairing failure is reported, never "fixed" by re-enrolling.** Read
+  `Documents/local-game-setup.txt` and the app log, report the exact failure and stop.
+- **Leave the latest version installed.** The iPad runs the latest `origin/main` (`v1.0.26` or
+  newer) built by `wolkaraforever/tools/install.sh`; verify the installed launcher afterwards and
+  never leave a diagnostic, older, or forgotten-enrollment build installed.
+- **The gate enforces it.** `wolkaraforever/tools/check_layers.sh` fails if the layer or the app
+  gains any way to forget or clear the enrollment, and `tests/test_after_install.sh` proves no
+  execution mode runs `tools/enroll.sh`.
+
 ## Project Structure & Module Organization
 
 - `platform/runtime/`: Mach-O loading, guest memory, native execution (Developer service arena, Local signing page container `SignedImage`, or External JIT arena `DebuggerArena`), carried libraries (`GuestLink`), runtime stubs (`GuestStubs`), interpreter diagnostics.
@@ -61,7 +85,7 @@ written here instead of left to judgement. These are prohibitions, not preferenc
 - `platform/tests/`: the engine's C, Objective-C, Swift and Python tests; `platform/testguest/`: the synthetic guest fixture.
 - `addons/`: the bundled WoW add-on source (`WolkaraRoue`). `profiles/`: product-owned profile data, plus one helper script that merges a Mac add-on folder into the selected game container.
 - `wolkaraforever/tools/`: the layer's scripts - prepare, the gate, and the wrappers that run the platform's own build, install, run and test scripts against the prepared tree. The platform's own tools are `platform/tools/` and run inside that tree. `docs/` is user-facing; `docs/agent/` is the operational reference for agents and contributors.
-- `platform/`: upstream tolkara, vendored byte-identical to `upstream/main` and never edited by hand; `wolkaraforever/`: our layer above it. Start at `docs/agent/README.md`.
+- `platform/`: upstream Tolkara, vendored byte-identical to the committed subtree pin and never edited by hand; `wolkaraforever/`: our layer above it. `upstream/main` may advance beyond that pin. Start at `docs/agent/README.md`.
 - `build/` and `logs/` are ignored outputs. Third-party applications and assets are never committed.
   Validation reports, simulator logs, device captures and temporary support bundles exist only to
   decide whether a PR or release may proceed; remove them after that decision with
@@ -148,6 +172,10 @@ Do not create a simulator. `wolkaraforever/tools/setup_simulators.sh --apply` cr
 those two simulators and never deletes one. Every suite resolves its device through
 `wolkaraforever/tools/simulators.sh`, which refuses anything off this list rather than
 substituting the nearest iPad or iPhone, so `SIMULATOR=` cannot widen the matrix either.
+For explicitly requested physical QA, follow the
+[physical iPad runbook](docs/agent/OPERATIONS.md#physical-ipad-qa) on the exact candidate
+checkout. Check that checkout's private configuration and run project preflight; an absent
+`local.env` in a disposable worktree does not establish that the host or device is unconfigured.
 When a result is reported, name which device ran; a fixture pass with no device name is
 a sentence nobody can check. A missing iPad run is not a failed run — say "simulators
 only" plainly, and never present a simulator result as a physical one. Adding a fourth
@@ -187,4 +215,4 @@ Three rules learned the hard way, all of them by being wrong first:
   log capture, and device check. Do not substitute raw `devicectl` game-file operations: the
   scripts inspect active writes, preserve the game store, and record baselines before verdicts.
 
-The original executable is never modified: it is imported as hash-verified data and never patched or re-signed. Three execution modes exist and each user chooses one. **Developer service** never signs application code: the iPad's developer service prepares memory and detaches before any application code runs. **External JIT** (TolkaraDiagnostics only) never signs application code either: a JIT enabler (the user's sideloading tool, or one such as StikDebug) attaches at launch and prepares memory; the runtime asks it to detach and refuses guest entry while any debugger is attached or the arena is not executable. **Local signing** signs only a page container derived locally from the application's final code pages, with the user's own developer identity; containers and captures stay in ignored build output or on the user's device and are never committed. Otherwise sign only our runtime and helpers. Users build Tolkara themselves; docs present that first. As a secondary convenience for External JIT, a maintainer can publish one prebuilt app for an existing tag with the manual **Experimental IPA** workflow (`.github/workflows/release.yml`, `workflow_dispatch` with the tag as its input): the unsigned generic `wolkaraforever-unsigned.ipa`, containing only our own code, never application code, assets or signing material, and built with the same inputs a source build uses — including the builder's public root certificates, because the game validates Battle.net's certificate against them and refuses every login without them (`TOLKARA_SYSTEM_ROOTS=YES`; the packaging and verification scripts refuse a package that omits them). Nothing is published on a tag push: packaging is an explicit action. Runtime stubs for unresolved imports only where no build-time analysis covered them: in generic builds and for carried libraries' imports; in a build for one executable, that executable's unresolved imports fail. No application-memory inspection beyond loading and verifying the image, no automation or integrity-check workarounds. Keep credentials, signing teams, device identifiers and pairing records out of commits and logs. Never attach an external debugger after guest entry. Do not uninstall the app from a user's device without coordination.
+The original executable is never modified: it is imported as hash-verified data and never patched or re-signed. Three execution modes exist and each user chooses one. **Developer service** never signs application code: the iPad's developer service prepares memory and detaches before any application code runs. **External JIT** (TolkaraDiagnostics only) never signs application code either: a JIT enabler (the user's sideloading tool, or one such as StikDebug) attaches at launch and prepares memory; the runtime asks it to detach and refuses guest entry while any debugger is attached or the arena is not executable. **Local signing** signs only a page container derived locally from the application's final code pages, with the user's own developer identity; containers and captures stay in ignored build output or on the user's device and are never committed. Otherwise sign only our runtime and helpers. Users build Tolkara themselves; docs present that first. A release is a source tag and release notes only: no workflow, maintainer or agent attaches an IPA (unsigned or otherwise) to a release or publishes a prebuilt app for a tag. Users who want the External JIT `.ipa` package their own from source with `wolkaraforever/tools/package_altstore_ipa.sh` or `package_ipa.sh`; those scripts carry this Mac's public root certificates, because the game validates Battle.net's certificate against them and refuses every login without them (`TOLKARA_SYSTEM_ROOTS=YES`; the packaging and verification scripts refuse a package that omits them), and `verify_ipa.sh` checks the result. Runtime stubs for unresolved imports only where no build-time analysis covered them: in generic builds and for carried libraries' imports; in a build for one executable, that executable's unresolved imports fail. No application-memory inspection beyond loading and verifying the image, no automation or integrity-check workarounds. Keep credentials, signing teams, device identifiers and pairing records out of commits and logs. Never attach an external debugger after guest entry. Do not uninstall the app from a user's device without coordination.

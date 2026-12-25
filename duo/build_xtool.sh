@@ -18,13 +18,17 @@ top=$(cd "$here/.." && pwd)
 src=${DUO_XTOOL_SRC:-$top/upstream/xtool}
 [ -d "$src/.git" ] || src=${DUO_XTOOL_SRC:-$top/tools/xtool-src}
 devroot=$top/tools/devroot
-base=9f7663744778d9b9449ab3fcee9170b0d1e55eaf   # the xtool commit the patch was made against
+base=6aa880a5d767e75980f0cb7e12d02625f45809f5   # xtool 1.26.0, the commit the patch is made against
 
 if [ ! -d "$src/.git" ]; then
     git clone -q https://github.com/xtool-org/xtool "$src"
 fi
 git -C "$src" fetch -q origin "$base" 2>/dev/null || true
-if ! git -C "$src" apply --reverse --check "$here/duo/xtool-increased-memory-limit.patch" 2>/dev/null; then
+# Already at the pinned commit with today's patch: nothing to do. Otherwise start clean from it; an
+# older pin or an older patch is put aside in the clone's stash, not lost.
+if [ "$(git -C "$src" rev-parse HEAD)" != "$base" ] ||
+   ! git -C "$src" apply --reverse --check "$here/duo/xtool-increased-memory-limit.patch" 2>/dev/null; then
+    [ -z "$(git -C "$src" status --porcelain)" ] || git -C "$src" stash push -q -u -m "build_xtool: before $base"
     git -C "$src" checkout -q "$base"
     git -C "$src" apply "$here/duo/xtool-increased-memory-limit.patch"
 fi

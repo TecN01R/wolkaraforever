@@ -14,19 +14,11 @@ bad()    { report "FAIL" "$1"; fail=1; }
 notice() { report "TODO" "$1"; }
 
 # 1. platform/ is exactly the pinned upstream tree.
-pinned=$(git rev-parse --short upstream/main 2>/dev/null)
+pinned=$(wolkaraforever/tools/tolkara_pin.sh) || pinned=""
 if [ -z "$pinned" ]; then
-    bad "no upstream/main ref: fetch it before running this check"
+    bad "committed platform provenance is invalid (see Tolkara pin diagnostic above)"
 else
-    upstream_tree=$(git rev-parse "upstream/main^{tree}" 2>/dev/null)
-    platform_tree=$(git rev-parse "HEAD:platform" 2>/dev/null)
-    if [ -z "$platform_tree" ]; then
-        bad "platform/ is not vendored yet (git subtree add --prefix=platform upstream main --squash)"
-    elif [ "$platform_tree" = "$upstream_tree" ]; then
-        ok "platform/ is byte-identical to upstream/main ($pinned, $platform_tree)"
-    else
-        bad "platform/ differs from upstream/main ($pinned): expected $upstream_tree, found $platform_tree"
-    fi
+    ok "platform/ is byte-identical to committed Tolkara pin (${pinned:0:7}, $(git rev-parse "$pinned^{tree}"))"
 fi
 
 # 2. Nothing in platform/ mentions WolkaraForever: the platform stays brand-free.
@@ -122,9 +114,9 @@ fi
 # 5. Every replacement must really be ours. A file we never changed must not take a
 #    platform path: overlaying it would silently drop whatever upstream has done to
 #    theirs since the split. This is the mistake this check exists to prevent.
-base=$(git merge-base upstream/main HEAD 2>/dev/null)
+base=$pinned
 if [ -z "$base" ]; then
-    notice "no merge base with upstream/main: the replacement check cannot run"
+    bad "no valid committed pin: the replacement check cannot run"
 else
     unchanged=""
     while read -r src dst intent; do
@@ -256,6 +248,39 @@ if [ -f wolkaraforever/tools/check_localization.py ]; then
     rm -f "$strings"
 else
     bad "no wolkaraforever/tools/check_localization.py: nothing checks the app's string tables"
+fi
+
+# 10. The developer-service enrollment is one-time device state in the app's device-only
+#     Keychain, and nothing in the layer or the app may forget, clear or replace it. A
+#     `--forget-authorization-enrollment` path was added and run on 2026-12-21 and wiped a
+#     live iPad's enrollment; this gate is what makes adding it again fail before it can
+#     be built, run or installed. The vendor StorageProbe fixture and its synthtic
+#     identifier are the only places that call PairingKeychain.forget, and they live
+#     outside the app targets this scan covers.
+# This script is the one exemption: it has to spell the argument to forbid it.
+forgetArgs=$(git grep -l 'forget-authorization-enrollment' -- wolkaraforever 2>/dev/null \
+    | grep -v '\.md$' | grep -v '^wolkaraforever/tools/check_layers.sh$' | head -5)
+forgetCalls=$(grep -RIn --include='*.swift' --include='*.m' --include='*.h' -e '\.forget(deviceIdentifier' \
+    -e 'removeObject(forKey: markerKey' -e 'removeObject(forKey: *@"\?TKEnrolledDeviceIdentifier' \
+    -e 'removeObjectForKey:@"TKEnrolledDeviceIdentifier"' \
+    build/platform/authorization build/platform/launcher 2>/dev/null | head -5)
+if [ -z "$forgetArgs" ] && [ -z "$forgetCalls" ]; then
+    ok "nothing in the layer or the app can forget the developer-service enrollment"
+else
+    bad "the developer-service enrollment is one-time device state and must never be forgotten or cleared:"
+    printf '     %s\n' $forgetArgs $forgetCalls
+fi
+
+# 11. Releases are source tags and release notes only: no workflow may attach an IPA (or any
+#     other build artifact) to a release. Users who want the External JIT .ipa package their
+#     own from source. A manual "Experimental IPA" workflow that uploaded
+#     wolkaraforever-unsigned.ipa to a release existed until 2026-12-22 and was removed.
+releaseIpa=$(git grep -l -E 'gh release (create|upload|edit|upload-asset)|softprops/action-gh-release|upload-release-asset|releases/download' -- .github/workflows 2>/dev/null | head -5)
+if [ -z "$releaseIpa" ]; then
+    ok "no workflow attaches an IPA to a release"
+else
+    bad "releases are source only; no workflow may attach an IPA (or any other artifact) to a release:"
+    printf '     %s\n' $releaseIpa
 fi
 
 if [ "$fail" -eq 0 ]; then

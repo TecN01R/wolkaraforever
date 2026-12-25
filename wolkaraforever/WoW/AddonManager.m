@@ -866,6 +866,8 @@ NSArray<TKWoWAddon *> *TKWoWAddonsAtDirectory(NSString *directory) {
 @property(nonatomic) TKAddonHubTab tab;
 @property(nonatomic) NSUInteger updateGeneration;
 @property(nonatomic) BOOL checkingUpdates;
+// Sweep answers that must be written once no archive transaction owns the update lock.
+@property(nonatomic) BOOL updateStatePersistencePending;
 // A bulk run the player started and can still cancel. Cancelling stops the packages that have
 // not started, never the one that is mid-commit.
 @property(nonatomic) BOOL bulkCancelled;
@@ -1762,6 +1764,7 @@ static NSString *BrowseSortLabel(NSInteger field) {
             if (record) [self.downloadingPackages removeObject:record.uuid ?: record.identifier];
             [self.tableView reloadData];
             [self updateToolbar];
+            [self flushUpdateStatePersistence];
             if (completion) completion(ok, failure);
         });
     };
@@ -2071,6 +2074,11 @@ static NSString *BrowseSortLabel(NSInteger field) {
 
 // Commit what a check concluded for the packages it touched, in one manifest write.
 - (void)persistUpdateStates {
+    if (self.bulkUpdating || _downloadingPackages.count || _installing.count) {
+        _updateStatePersistencePending=YES;
+        return;
+    }
+    _updateStatePersistencePending=NO;
     NSMutableDictionary<NSString *, NSString *> *states=[NSMutableDictionary dictionary];
     for (TKAddonRecord *record in _store.records) {
         NSString *key=record.uuid ?: record.identifier;
@@ -2080,6 +2088,9 @@ static NSString *BrowseSortLabel(NSInteger field) {
         if (stored) states[key]=stored;
     }
     if (states.count) [_store setUpdateStates:states checkedAt:[self nowStamp] error:NULL];
+}
+- (void)flushUpdateStatePersistence {
+    if (_updateStatePersistencePending) [self persistUpdateStates];
 }
 
 - (NSString *)nowStamp {
@@ -2093,7 +2104,7 @@ static NSString *BrowseSortLabel(NSInteger field) {
 // file identity. Version strings are not compared: two uploads can carry the same display
 // version, and a package's own version string is whatever its TOC says.
 - (void)checkForUpdates {
-    if (_checkingUpdates) return;
+    if (_checkingUpdates || self.bulkUpdating) return;
     // Every record gets a route decision first, including the ones that will not be asked
     // about: an unlinked package is a named state, not an empty one.
     for (TKAddonRecord *record in _store.records) {
@@ -2212,6 +2223,17 @@ static NSString *BrowseSortLabel(NSInteger field) {
     }];
 }
 
+// A metadata sweep persists its answers through the same update lock an archive
+// transaction needs. Stop it before an update starts writing the store; late
+// answers are ignored by the generation check and must not touch in-flight rows.
+- (void)cancelUpdateSweep {
+    _updateGeneration+=1;
+    _checkingUpdates=NO;
+    _updateQueue=nil;
+    _updateClient=nil;
+    [_checkingPackages removeAllObjects];
+}
+
 - (void)updateRecord:(TKAddonRecord *)record completion:(void (^)(BOOL ok, NSError *error))completion {
     [self updateRecord:record allowBrowser:YES completion:completion];
 }
@@ -2234,6 +2256,7 @@ static NSString *BrowseSortLabel(NSInteger field) {
     }
     if (!apiKey.length) { [self setupKey]; if (completion) completion(NO, nil); return; }
     NSNumber *projectID=record.provider[TKAddonProviderProjectID];
+    [self cancelUpdateSweep];
     NSNumber *currentFile=record.provider[TKAddonProviderFileID];
     [_updateFailures removeObjectForKey:key];
     [_downloadingPackages addObject:key];
@@ -2390,6 +2413,7 @@ static NSString *BrowseSortLabel(NSInteger field) {
         NSUInteger failed=_bulkFailures;
         NSUInteger browser=_bulkNeedsBrowser;
         _bulkQueue=nil; _bulkFailures=0; _bulkNeedsBrowser=0;
+        [self flushUpdateStatePersistence];
         [self updateNavigationItems];
         // Each successful archive has already reloaded its committed record, and a
         // current-file answer is already held in `_updateAnswers`. Reloading again at
