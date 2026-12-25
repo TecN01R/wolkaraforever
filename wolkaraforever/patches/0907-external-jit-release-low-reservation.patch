@@ -1,0 +1,92 @@
+# WolkaraForever layer patch 0907 - the memory held low since launch is given back before an enabler is asked
+#
+# Why: since Tolkara edc3628 the runtime reserves the two largest free ranges below 64 GiB when it
+# loads (reserve_low_arena, NativeCodeMemory.c) and puts its own arenas in their place. External JIT
+# does not map its arena itself: the attached debugger allocates it, wherever the kernel finds room.
+# With the low ranges held there was none, so every request, from 1 GiB down to 64 MiB, came back at
+# 0x70xxxxxxxx. An enabler's page writes do not reach that far (patch 0051), the region was given
+# back, and the game did not start:
+#   [debugger] region 0x7000000000 of 67108864 bytes was granted but not prepared: ...
+#   [native] no enabler prepared an arena for External JIT: guest entry blocked
+# Seen on an iPhone Duo (iPhone19,4, iOS 27.3, 2026-12-25); the build before that merge got 1 GiB
+# below 64 GiB on the same phone the same day. Same symptom as jklock/wolkaraforever#187.
+#
+# Now da_request_arena releases both ranges right before it asks, only with a debugger attached, and
+# logs how much was held. Holding them until then keeps the space free of other allocations. The
+# routes that map their own arena never come here and keep their reservation.
+#
+# Not yet confirmed on a device.
+#
+# Applies after: 0051-external-jit-unprepared-high-region.patch,
+#                0052-external-jit-arena-executable.patch
+# Applies to: runtime/NativeCodeMemory.c, runtime/NativeCodeMemory.h, runtime/DebuggerArena.c,
+#             tests/test_debugger_arena.c
+# Upstream: candidate.
+#
+diff --git a/runtime/DebuggerArena.c b/runtime/DebuggerArena.c
+index 02e38c6..a58c1d8 100644
+--- a/runtime/DebuggerArena.c
++++ b/runtime/DebuggerArena.c
+@@ -88,6 +88,14 @@ bool da_request_arena(NativeCodeMemory *memory, size_t size, FILE *log) {
+         if (log) fprintf(log, "[debugger] nothing has prepared this process; not trapping\n");
+         return false;
+     }
++    // The runtime holds the largest free ranges below 64 GiB from the moment it loads, for
++    // arenas it maps itself. The debugger's allocation needs that same space: with it held,
++    // even a small request lands above 2^36, where no page is prepared.
++    size_t held[2]; nc_low_room(held);
++    if (held[0] || held[1]) {
++        nc_release_low_reservation();
++        if (log) fprintf(log, "[debugger] released the low ranges held since launch: %zu and %zu bytes\n", held[0], held[1]);
++    }
+     void *executable = NULL;
+     for (unsigned attempt = 0; attempt < 3 && !executable; attempt++) {
+         if (attempt) usleep(50 * 1000);   // the script can be busy for a moment
+diff --git a/runtime/NativeCodeMemory.c b/runtime/NativeCodeMemory.c
+index 3ac6dc5..b7e2893 100644
+--- a/runtime/NativeCodeMemory.c
++++ b/runtime/NativeCodeMemory.c
+@@ -56,6 +56,7 @@ static void release_low_tail(void) {
+     if (early_second) munmap(early_second, (size_t)((char *)early_second_end - (char *)early_second));
+     early_low = early_low_end = early_second = early_second_end = NULL;
+ }
++void nc_release_low_reservation(void) { release_low_tail(); }
+ void nc_low_room(size_t room[2]) {
+     room[0] = early_low ? (size_t)((char *)early_low_end - (char *)early_low) : 0;
+     room[1] = early_second ? (size_t)((char *)early_second_end - (char *)early_second) : 0;
+diff --git a/runtime/NativeCodeMemory.h b/runtime/NativeCodeMemory.h
+index 1e59263..9974577 100644
+--- a/runtime/NativeCodeMemory.h
++++ b/runtime/NativeCodeMemory.h
+@@ -55,6 +55,9 @@ void nc_destroy(NativeCodeMemory *memory);
+ // (0 when none): what a pair's regions can be sized to. They are released
+ // with the first arena made.
+ void nc_low_room(size_t room[2]);
++// Gives both ranges back. For an arena somebody else allocates (an attached
++// debugger): it cannot take the place of a reservation it does not know about.
++void nc_release_low_reservation(void);
+ // Allocate both views before one preparation transaction. Uncertainty retains
+ // both owners; neither executable view is published unless the pair succeeds.
+ typedef NCPreparation (*NCPreparePair)(void *, size_t, void *, size_t, void *);
+diff --git a/tests/test_debugger_arena.c b/tests/test_debugger_arena.c
+index 76a53af..c40298c 100644
+--- a/tests/test_debugger_arena.c
++++ b/tests/test_debugger_arena.c
+@@ -60,6 +60,17 @@ int main(void) {
+     assert(munmap(writable, page) == 0);
+     if (mapped != MAP_FAILED) assert(munmap(mapped, page) == 0);
+ 
++    // What the runtime held low since it loaded can be given back for a debugger's own
++    // allocation, and giving it back twice is harmless. A request that finds no debugger
++    // (above) leaves it held.
++    size_t held[2];
++    nc_low_room(held);
++    assert(held[0]);
++    nc_release_low_reservation();
++    nc_low_room(held);
++    assert(!held[0] && !held[1]);
++    nc_release_low_reservation();
++
+     // A granted region the adoption refuses is given back, not stranded.
+     char *text = NULL; size_t length = 0;
+     FILE *record = open_memstream(&text, &length);

@@ -22,10 +22,16 @@ correctness.
 - Upstream no longer attaches an `.ipa` to its releases and its `check_layers.sh` now refuses any
   workflow that does. This fork's `duo-ipa` and `xtool-duo` workflows still do, so that check fails
   here.
-- Not yet tried on the device.
+- The first build of this merge did not start the game on the iPhone Duo (iOS 27.3); see patch 0907
+  below.
 
 ### Fixed
 
+- **Patch 0907, for the game not starting with Built-in JIT. Not yet confirmed on the device.**
+  Upstream's new Tolkara holds the largest free memory ranges below 64 GiB from launch.
+  The JIT helper needs that space, so every request was refused and the app closed with "The game did
+  not start". The ranges are now released right before the helper is asked. The same symptom is
+  reported upstream as [#187](https://github.com/jklock/wolkaraforever/issues/187).
 - **xtool-duo is now xtool 1.26.0** plus the same memory-limit patch. The older one stopped signing:
   the server it asked for Apple's sign-in headers ("anisette" data) answered that it had to be set up
   again, which xtool showed as `keyNotFound ... X-Apple-I-MD-M`. xtool 1.26.0 uses SideStore's
