@@ -36,6 +36,23 @@ A command sequence, therefore, is always "prepare, then run the engine's own scr
 prepared tree". The wrappers in `wolkaraforever/tools/` do exactly that, which is why the engine
 scripts under `build/platform/tools/` are never called directly for a normal build.
 
+## Updating the vendored Tolkara source (maintainers)
+
+`wolkaraforever/tools/update_tolkara.sh --check` fetches the configured Tolkara branch and
+reports the tip, vendor trees, reachability, and changed-file summary without changing the
+checkout. For an approved import, use a clean, dedicated integration branch and pass the
+reviewed commit explicitly: `wolkaraforever/tools/update_tolkara.sh --commit <approved-SHA>`.
+It refuses dirty checkouts, a different upstream tip, or a tip that moves before commit.
+`check_layers.sh` verifies the committed vendor pin independently of the fetched upstream tip;
+fetching newer upstream does not change the selected engine or its validation target.
+
+The import is a normal two-parent commit: the first parent is the prior product commit, the
+second is the actual Tolkara commit. The importer verifies that only `platform/` changed and its
+Git tree is exactly the second parent's root tree. The merge records the upstream commit and
+tree for verification; do not squash it. Reconcile patches and overlays separately and run the
+layer and behavior gates before integrating it into a release. The importer does not build,
+install, or publish anything.
+
 ## Execution modes
 
 The runtime can start an application's code in one of three ways. The mode is a device-side
@@ -44,7 +61,7 @@ development launch can override it for one run with `--execution-mode=`.
 
 | Mode | What it needs | Where the code executes |
 | --- | --- | --- |
-| Developer service | Developer Mode, plus a one-time enrollment from a Mac so the iPad's own developer service prepares memory | The developer service's arena; the service detaches before any application code runs |
+| Developer service | Developer Mode, plus the one-time enrollment already stored on the iPad (never created, replaced or forgotten by an install or an agent) | The developer service's arena; the service detaches before any application code runs |
 | Local signing | A page container derived from the application's code pages, signed with your own developer identity on a Mac, copied to the app's `Documents/LocalSigning/` | A signed page container (`SignedImage`) |
 | External JIT | A JIT enabler that attaches at launch, prepares memory, and detaches again | The `DebuggerArena`; the runtime refuses guest entry while anything is still attached |
 
@@ -100,10 +117,10 @@ wolkaraforever/tools/install.sh
    the device, so a compile error costs nothing; with no iPad attached it builds for the generic
    iOS destination.
 3. **After the install** — decided by `TOLKARA_MODE`
-   (`wolkaraforever/tools/after_install.sh`): Developer service enrolls the developer service;
+   (`wolkaraforever/tools/after_install.sh`): Developer service does not enroll (its one-time
+   enrollment is device state that no install, script or agent creates, replaces or forgets);
    Local signing checks that the page container for this build's executable is on the device;
-   External JIT does nothing, because its enabler acts at launch. With no mode chosen, nothing
-   is enrolled yet.
+   External JIT does nothing, because its enabler acts at launch.
 4. **Verify** — the device is asked to list the bundle.
 5. **Return to the launcher** — the app is relaunched plainly, so an install never leaves a
    development status screen up.
@@ -153,6 +170,22 @@ matrix simulators are accepted; `SIMULATOR=` cannot widen the matrix.
 The engine's run script accepts an empty, `developer-service`, or `local-signing` `TOLKARA_MODE`.
 External JIT is never passed to it: that route needs an enabler, not a simulator.
 
+For a clean background-pacing test, the maintainer can opt in to an erase of one
+already shut-down matrix simulator by passing its exact UDID:
+
+```sh
+wolkaraforever/tools/test_background_pacing_sim.sh --reset-simulator "<matrix-UDID>"
+```
+
+This erases all apps, data and settings on the selected simulator. The script
+refuses aliases, non-matrix simulators and simulators that are not shut down.
+It builds the fixture before erasing, runs it after boot, and shuts down the
+simulator it started. Without the flag it does not erase. Run suites serially.
+
+Steam is not part of WolkaraForever. Steam Cloud synchronization,
+`--steam-cloud-sync`, Steam download profiles and Steam profile packaging are
+disabled; the product packages and exposes only the Forever profile.
+
 ## Build in Xcode
 
 ```sh
@@ -183,17 +216,16 @@ particular application), unsigned, and with External JIT preselected. Only our o
 no application code, no signing team, no provisioning profile. It carries everything a source
 build carries, including this Mac's public root certificates: the game validates Battle.net's
 certificate against macOS's system roots, so a package without them cannot log in in any mode.
-`package_ipa.sh` refuses `TOLKARA_SYSTEM_ROOTS=NO` and `verify_ipa.sh` refuses a package with no
-root list, which is what keeps a sideloaded build and a build from your own Mac the same. Your
+`package_ipa.sh` requires the source-build roots and `verify_ipa.sh` refuses a package with no root
+list. The package includes only the released Forever profile, never local development profiles. Your
 sideloading tool — or a JIT enabler it installs — signs the app with your own Apple ID and
 provides the memory that External JIT needs.
 
 `package_altstore_ipa.sh` refuses a dirty source tree and verifies the result before reporting
-success; its default output is `build/ipa/wolkaraforever-unsigned.ipa`. A maintainer can publish
-the same artifact for an existing tag with the manual **Experimental IPA** workflow, which builds
-and verifies it the same way; nothing is built or published on a tag push. Both wrappers resolve a
-relative output path from the repository root, so `build/ipa/wolkaraforever-unsigned.ipa` survives
-the next `prepare.sh` and is the name the release workflow uploads. `package_ipa.sh` on its own
+success; its default output is `build/ipa/wolkaraforever-unsigned.ipa`. The package is yours to
+build locally: a release carries source only and never an `.ipa`, and nothing is built or published
+for a tag. Both wrappers resolve a relative output path from the repository root, so
+`build/ipa/wolkaraforever-unsigned.ipa` survives the next `prepare.sh`. `package_ipa.sh` on its own
 keeps the engine packager's default name, `Tolkara-unsigned.ipa`, in the repository root.
 
 The app inside is `TolkaraDiagnostics.app` with External JIT preselected, and it appears on the
@@ -216,33 +248,62 @@ authorization, or performance; say which device ran when you report a result.
 
 ## Run the suites
 
-`wolkaraforever/tools/validate.sh` runs the suites on this Mac and writes a local report;
-`--full` adds the slow platform suites and `--device` the iPad. `--group <name>` runs one part of
-the same list (`mac`, `launcher`, `simulator` or `simulator-translation-addons`), so the parts can
-run on separate machines at once.
+`wolkaraforever/tools/test_host_presentation_sim.sh` builds the unsigned generic simulator app,
+checks its compatibility adapters, builder public roots and Forever-only profile, and
+exercises its actual startup/progress, failure diagnostics and closing windows. It uses a
+simulator-only self-test that returns before normal library or guest preparation. The public
+startup page uses an empty temporary library and refuses provider updates. The fixture checks
+English/default text with the countdown exit and German/largest text with the Close action;
+each process must report its assertions and the shipping cleanup notification. It is included
+in `validate.sh --group simulator-full`. It does not sign, package or run on a physical device.
+For these two presentation checks alone, select `--group simulator-presentation` with
+`SIMULATOR=iphone` or `SIMULATOR=ipad`; the same explicit `--clean-simulator <original-UUID>`
+option is supported. A focused pass does not replace the complete matrix.
+For repeated checks on a frozen source tree, `WOLKARA_PREPARE_REUSE=1` retains a prepared tree
+only when its source and configuration fingerprint matches. Use one preparing consumer at a time.
+`--group simulator-translation-addons` also supports that explicit clean-slot option for
+isolating an adapter or offline Add-on Hub failure on an original matrix device.
 
-On GitHub, the **Validate (manual)** workflow does exactly that: from the Actions tab, **Run
-workflow** with a branch or tag, and each group runs on its own machine, side by side, with a
-report per group in the run's summary. Each job's summary starts with `tested commit:` and the
-commit it checked out, which is the one to quote for a pull request. The launcher group runs once per device there, each on
-its own machine (`UI_POLICY_SIMULATORS` narrows the UI policy check to one device), because a
-hosted machine booting both simulators stopped responding. When a launcher page differs from its
-baseline there, the run keeps what that machine drew beside the baselines, as an artifact. A hosted machine
-has 7 GB and 3 cores, and a booting simulator starts some 800 processes, so the workflow turns
-off Spotlight, which was indexing the fresh disk during the boot. A machine can
-still stop responding while it boots a simulator, and its job then ends "cancelled" with no
-reason given; that is the machine, not a test, and **Re-run failed jobs** reruns just that job.
-Each job logs its free memory, load and largest processes once a minute, so such a stop leaves a
-trace. The workflow never runs by itself; it is never a required PR check. Pull requests instead
-run two non-simulator jobs: the layer/documentation gate and the native regression suite. The iPad
-rows are not part of any GitHub workflow, since they need the iPad. What differs on a hosted machine is set by
-the workflow:
+`wolkaraforever/tools/validate.sh` runs local suites and writes an ignored report. Use
+`--group mac` for host checks and `SIMULATOR=iphone` or `SIMULATOR=ipad` with
+`--group simulator-full` for every deterministic simulator row on one matrix device. Run
+preparing consumers serially. `--full` includes slow suites; `--device` is a separate physical
+operation and cannot be combined with `simulator-full`.
 
-- `TOLKARA_SKIP_SIGNING_ENFORCEMENT=1`: GitHub's Macs run with System Integrity Protection off,
-  so macOS does not enforce code signing there; the three platform tests that check that
-  enforcement report skipped. On a normal Mac they run.
-- The launcher pages are drawn in UTC everywhere (the fixture sets it), so their reviewed
-  baselines match on any machine, whatever its time zone.
+For explicitly authorized clean runs, add `--clean-simulator <original-UUID>`. This erases the
+selected simulator before each fixture, refuses an already running or leased slot, and verifies
+shutdown afterward. Startup failure blocks later rows. Erase or boot failure retains the
+lifecycle lease without assuming ownership; failed cleanup also retains it. Do not remove
+leases, substitute another slot or reset an inherited session to bypass a refusal;
+report the blocker for owner recovery. A timeout retains the lease and leaves possibly running
+work untouched.
+
+For a known abandoned legacy lifecycle lease, inspect its original refusal with
+`wolkaraforever/tools/recover_simulator_lease.sh --inspect logs/<original-guard.log>`.
+The explicit `--quarantine-legacy` mode preserves that empty legacy directory after verifying
+the same original slot is Shutdown. An old UI lease is also preserved only when its recorded
+owner process is confirmed gone. Active or unverifiable owners, managed lifecycle leases,
+newer records and symlink leases are refused. No simulator lifecycle operation is performed. A normal validation run
+continues to refuse existing leases; never remove one by hand.
+
+Add `--progress --out logs/validation/<unique-name>.md` for a durable timeline. Read it with
+`wolkaraforever/tools/validate.sh --status logs/validation/<unique-name>.md`. The timeline keeps
+suite labels and verdicts, not subprocess output. An unfinished timeline is not a pass. Each
+progress-enabled attempt requires a new output path. The timeline starts before simulator
+discovery. Discovery and clean lifecycle steps use the existing fixture deadlines (normally
+300 seconds; boot readiness 900 seconds) and name the operation before waiting. A discovery
+timeout ends that attempt before erase or boot, even if the delayed query later returns.
+Ctrl-C interrupts a run started in its terminal; the interrupted verdict is not shutdown proof.
+
+`capture_ui_guide.sh --out logs/<capture-directory>` stores guide evidence locally on either
+matrix device. Without `--out`, the command updates the tracked iPad guide pictures. Guide
+captures do not replace assertion or reviewed-baseline tests.
+
+Never run or rerun a manual GitHub Actions workflow or job unless the user directly requests
+that run. A local validation, install, merge or release request does not authorize a manual run.
+Normal pull-request automation checks layers and documentation. The native job is conditional
+on manual dispatch; a skipped job is not evidence that native tests ran. Local native results
+and GitHub check conclusions must be reported separately. Physical iPad rows are local only.
 
 ## Troubleshooting
 
@@ -251,7 +312,7 @@ the workflow:
 | `prepare.sh` says the tree is dirty | Expected while developing; commit before producing evidence. |
 | `install.sh` refuses to replace the app | Something is running. Stop it from the app, or use `--replace-running`. |
 | The build fails and nothing reached the iPad | Rerun with `--build-only` and read `build/platform/logs/install-*.log`. |
-| Developer service is "not ready" | The enrollment is missing: run `wolkaraforever/tools/install.sh` again with `TOLKARA_MODE=developer-service`, which enrolls for you. |
+| Developer service is "not ready" | The app reports what failed in `Documents/local-game-setup.txt`. Enrollment is one-time device state: never run `tools/enroll.sh` (no USB enrollment) and never edit or clear the enrollment, its marker or its reference. Report the exact failure with the log. |
 | The app says a page container is missing | Build with `TOLKARA_MODE=local-signing`, or copy the container for this executable's SHA-256 into `Documents/LocalSigning/`. |
 | The app says External JIT is unavailable | That is the `Tolkara` build. External JIT is offered by the unsigned `TolkaraDiagnostics` `.ipa`. |
 | A simulator suite fails with `time limit: '…'` | That step (a compile, a boot, an install or a launch) hung, and the suite failed there rather than wait for ever. Nothing is killed: the message gives the hung process's pid, and it is left running for you to deal with (a hang is reported, never repaired). Rerun; a first boot and a compile get 15 minutes (`FIXTURE_COMPILE_LIMIT` for the compile), launching a fixture and checking that it is not already running `FIXTURE_LAUNCH_LIMIT` (300 by default), every other step `FIXTURE_STEP_LIMIT` seconds (300 by default). |
