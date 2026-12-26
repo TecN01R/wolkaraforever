@@ -383,12 +383,11 @@ covers how to use them; the list here is what each one is.
 | **Shoulder button size**, **Sticks and face button size** | The size of the controls. |
 | **Movement stick sensitivity**, **Camera stick sensitivity** | How strongly each stick responds, 30-100 %. At 100 % a stick is unchanged; lower is finer movement or a calmer camera. |
 | **Sticks and jump only** | Hides every other button (phone layout). |
-| **Jump instead of camera stick** (this fork) | With **Sticks and jump only** on: the camera stick is not drawn, a round **Jump** button takes its place, and touches there go to the game itself, where dragging turns the camera. With floating sticks, the camera half of the screen goes to the game and the corner jump stays. Shown only while **Sticks and jump only** is on. |
 | **Floating sticks** | Sticks that find your thumb, with jump in the corner (phone layout). |
 | **Triggers on the outside** | Which side the shoulder buttons sit on. Greyed in the simple layout. |
 | **Haptic feedback** | Controller vibration. |
 | **Performance overlay (FPS & Thermals)** | Draws the frame rate, GPU, thermal state, memory, battery and power state over the game. Tap it to collapse, drag it to move. |
-| **Edit layout** | Enters the drag editor, where each control can be moved and each ability zone can pick its button. **Reset Positions** (this fork), beside **Done editing**, puts every control of the arrangement you are editing back where it started, after a one-item confirmation menu; sizes, switches and ability zones stay. |
+| **Edit layout** | Enters the drag editor, where each control can be moved and each ability zone can pick its button. |
 | **Simple layout**, **Stick buttons** | The same two choices as in the launcher's Controller Layout, in-game. |
 | **Ability zones** (**Add**, **Clear**) | Adds or removes on-screen ability buttons while you play. |
 | **Reset to defaults** | Puts every control back where it started. |

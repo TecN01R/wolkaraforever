@@ -43,11 +43,6 @@ the iPhone Duo. Everything below serves one of them.
 - **iOS on Duo touch.** Direct touch follows the interface mode, so it also works with
   **iOS on Duo**. This was the fork's patch 0901; upstream adopted the same fix (89a72a4,
   2026-11-30), so the patch was removed in the 2026-12-04 sync.
-- **Jump instead of camera stick.** A touch-controls switch (with **Sticks and jump only**): the
-  camera stick goes, a round Jump button takes its place, and touches there go to the game, where
-  dragging turns the camera. *Confirmed in play on the Duo.*
-- **Reset Positions.** Beside **Done editing** in the in-game layout editor: every control of the
-  arrangement being edited goes back to its default place. *Confirmed on the Duo.*
 - **Reset WoW Settings on This Device.** A UI Manager button that empties the game's `Config.wtf` except
   region, language, account name and Gamepad UI, after the usual backup. Graphics, sound,
   interface scale and gamepad settings go back to the game's defaults and its hardware detection

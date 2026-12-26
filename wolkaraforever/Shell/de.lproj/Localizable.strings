@@ -469,8 +469,6 @@
 "touch.autorun" = "Automatisch laufen";
 "touch.gamepad.doneEditing" = "Bearbeiten beenden";
 "touch.gamepad.dragHint" = "Elemente zum Verschieben ziehen";
-"touch.gamepad.resetPositions" = "Positionen zurücksetzen";
-"touch.gamepad.resetPositions.confirm" = "Alle Elemente an ihren Ausgangsplatz zurücksetzen";
 "touch.settings" = "Einstellungen der Bedienelemente";
 "touch.settings.title" = "Bedienelemente";
 "touch.settings.transparency" = "Transparenz";
@@ -486,7 +484,6 @@
 "touch.settings.outerTriggers" = "Trigger außen";
 "touch.settings.outerTriggers.simple" = "Das einfache Layout hat keine Trigger zum Verschieben.";
 "touch.settings.sticksOnly" = "Nur Sticks und Springen (andere Tasten ausblenden)";
-"touch.settings.jumpReplacesCameraStick" = "Springen statt Kamerastick";
 "touch.settings.floatingSticks" = "Schwebende Sticks (unter dem Daumen, Springen in der Ecke)";
 "touch.settings.haptics" = "Haptisches Feedback";
 "touch.settings.overlay" = "Leistungsanzeige";
