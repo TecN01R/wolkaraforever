@@ -9,6 +9,14 @@ a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
+## 2026-12-26
+
+### Fixed
+
+- **Add-On Manager, Bundled tab: tapping the WolkaraRoue row closed the app.** Only the small
+  **Install** button at the right worked; a tap beside it crashed. The rest of the row now does
+  nothing. Not yet tried on the device.
+
 ## 2026-12-25
 
 ### Upstream sync
@@ -27,10 +35,10 @@ correctness.
 
 ### Fixed
 
-- **Patch 0907, for the game not starting with Built-in JIT. Not yet confirmed on the device.**
-  Upstream's new Tolkara holds the largest free memory ranges below 64 GiB from launch.
-  The JIT helper needs that space, so every request was refused and the app closed with "The game did
-  not start". The ranges are now released right before the helper is asked. The same symptom is
+- **The game starts again with Built-in JIT (patch 0907).** Upstream's new Tolkara holds the largest
+  free memory ranges below 64 GiB from launch. The JIT helper needs that space, so every request was
+  refused and the app closed with "The game did not start". The ranges are now released right before
+  the helper is asked. Confirmed on the iPhone Duo (iOS 27.3, 2026-12-26). The same symptom is
   reported upstream as [#187](https://github.com/jklock/wolkaraforever/issues/187).
 - **xtool-duo is now xtool 1.26.0** plus the same memory-limit patch. The older one stopped signing:
   the server it asked for Apple's sign-in headers ("anisette" data) answered that it had to be set up

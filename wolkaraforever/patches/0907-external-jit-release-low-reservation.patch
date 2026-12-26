@@ -15,7 +15,8 @@
 # logs how much was held. Holding them until then keeps the space free of other allocations. The
 # routes that map their own arena never come here and keep their reservation.
 #
-# Not yet confirmed on a device.
+# Confirmed on the iPhone Duo (iOS 27.3, 2026-12-26): both ranges released, 1 GiB at 0x105e2c000,
+# and the game ran.
 #
 # Applies after: 0051-external-jit-unprepared-high-region.patch,
 #                0052-external-jit-arena-executable.patch

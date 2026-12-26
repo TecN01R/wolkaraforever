@@ -2858,6 +2858,9 @@ static NSString *TKAddonInstalledFilterKey(NSInteger filter) {
     NSDictionary *entry=sections[indexPath.section];
     NSString *kind=entry[@"kind"];
     if ([kind isEqual:@"summary"]) return;
+    // The bundled row holds the package's own description, not an add-on record: only its Install
+    // button acts. Falling through sent that dictionary to the record sheet, which crashed the app.
+    if ([kind isEqual:@"bundled"]) return;
     if ([kind isEqual:@"browseControls"] || [kind isEqual:@"message"]) {
         // Both provider tabs expose this one explicit first-run action.  In particular, do not
         // fall through and treat the browse-control marker (@0) as an add-on record.

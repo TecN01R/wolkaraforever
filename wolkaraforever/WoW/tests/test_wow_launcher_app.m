@@ -1034,6 +1034,8 @@ static void TestAddonHub(void) {
     UITableViewCell *bundledCatalogRow=[manager tableView:manager.tableView
                                            cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
     assert([bundledCatalogRow.accessibilityIdentifier isEqual:@"wow.addons.bundled"]);
+    // A tap beside the Install button is not a tap on an add-on record: it does nothing.
+    [manager tableView:manager.tableView didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]];
     [manager selectTab:TKAddonHubTabDiscover];
     assert(manager.tab == TKAddonHubTabDiscover);
     [manager selectTab:TKAddonHubTabMyAddOns];
