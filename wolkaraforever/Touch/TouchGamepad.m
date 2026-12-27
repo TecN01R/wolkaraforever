@@ -974,8 +974,10 @@ static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
     pad = [self jumpPadAt:point slop:AKJumpPadSlop];
     if (pad) return pad;
     CGFloat corner = hypot(size.width - point.x, h - point.y);
-    if (corner <= AKFloatJumpRadius * h && _jumpPad.hidden) {
-        AKGamepadButton *jump = _jumpButton;
+    if (corner <= AKFloatJumpRadius * h) {
+        // With the Jump button on screen the corner is that same button: the WolkaraRoue add-on draws
+        // its jump icon there, and a picture of a button has to be one.
+        AKGamepadButton *jump = _jumpPad.hidden ? _jumpButton : _jumpPad;
         return jump.enabled ? jump : nil;
     }
     if (fx <= AKFloatLeftMaxX && (fy >= AKFloatLeftLowY || (fx >= AKFloatLeftMinX && fy >= AKFloatLeftMinY)))

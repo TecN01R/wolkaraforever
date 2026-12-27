@@ -27,6 +27,9 @@ correctness.
   stick now appears and steers only once the thumb moves. A tap goes to the game as a click, and a
   press of about half a second is a right click when it lifts (use an item). A drag there is still the
   stick: a window's text cannot be scrolled in that half. Not yet tried on the device.
+- **The jump icon in the bottom right corner works again** (this branch only). With **Jump instead of
+  camera stick** and floating sticks, WolkaraRoue's icon there did nothing; it now jumps, as the Jump
+  button does. Not yet tried on the device.
 - **WolkaraRoue: action buttons turned gray in combat** (this branch only). The game hides cooldown
   times from add-ons in combat, and the wheel took a move that was ready for one on cooldown. The
   buttons now show what the game's own do: never gray for a cooldown, blue without enough rage or
