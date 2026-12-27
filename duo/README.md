@@ -43,6 +43,9 @@ the iPhone Duo. Everything below serves one of them.
 - **iOS on Duo touch.** Direct touch follows the interface mode, so it also works with
   **iOS on Duo**. This was the fork's patch 0901; upstream adopted the same fix (89a72a4,
   2026-11-30), so the patch was removed in the 2026-12-04 sync.
+- **A Jump button with floating sticks.** With **Sticks and jump only** and **Floating sticks** on, a
+  round **Jump** button stays on screen, at the bottom right until you move it in **Edit layout**, and
+  works while both sticks are in use. Not yet tried on the device.
 - **Reset Positions.** Beside **Done editing** in the in-game layout editor: every control of the
   arrangement being edited goes back to its default place. *Confirmed on the Duo.*
 - **Reset WoW Settings on This Device.** A UI Manager button that empties the game's `Config.wtf` except

@@ -9,6 +9,16 @@ a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
+## 2026-12-27
+
+### Added
+
+- **A Jump button with floating sticks** (this branch only). The jump was part of the camera ring, which
+  is invisible until a thumb is on it. With **Sticks and jump only** and **Floating sticks** on it is
+  now a round button of its own: always drawn, never moved by the camera stick, pressable while both
+  sticks are held, ahead of anything it lies over. Drag it in **Edit layout**; **Sticks and face
+  button size** scales it. The bottom-right corner still jumps too. Not yet tried on the device.
+
 ## 2026-12-26
 
 ### Fixed

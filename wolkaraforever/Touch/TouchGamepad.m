@@ -356,6 +356,7 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
 
 @interface AKGamepadOverlay : UIView <UIGestureRecognizerDelegate>
 @property(nonatomic, readonly) NSDictionary<NSString *,AKGamepadButton *> *buttons;
+@property(nonatomic, readonly) AKGamepadButton *jumpPad;
 @property(nonatomic, readonly) AKGamepadStick *leftStick;
 @property(nonatomic, readonly) AKGamepadStick *rightStick;
 @property(nonatomic, readonly) AKGamepadLayout *preferences;
@@ -378,11 +379,14 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
 - (void)releaseTransientInput:(NSString *)reason;
 @end
 // The floating arrangement's own geometry, in fractions of the overlay. Each thumb owns a
-// half of the screen, and the corner beyond the camera stick is the jump. Nothing here knows
+// half of the screen; the Jump button is drawn over them and wins every touch on it, and the
+// corner beyond the camera stick is a jump too. Nothing here knows
 // about any add-on: areas reserved for the game or for someone's installed buttons come from
 // the saved layout, so an add-on can never define this interface.
 static const CGFloat AKFloatIdleAlpha = 0.02;
 static const CGFloat AKFloatJumpRadius = 0.16;
+// The Jump button's diameter before the size slider, and how far outside it a thumb still hits it.
+static const CGFloat AKFloatJumpSize = 84, AKFloatJumpSlop = 12;
 static const CGFloat AKFloatLeftMinX = 0.10, AKFloatLeftMaxX = 0.42;
 static const CGFloat AKFloatLeftMinY = 0.42, AKFloatLeftLowY = 0.86;
 static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRightMaxY = 0.92;
@@ -390,6 +394,10 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     NSDictionary<NSString *,UIView *> *_items;
     NSDictionary<NSString *,AKGamepadButton *> *_slots;
     AKGamepadButton *_jumpButton;
+    // The floating arrangement's own Jump. The camera ring fades out and follows the thumb, and A
+    // is part of that ring, so this button stands apart from it: it stays put, stays visible, and
+    // can be pressed while both sticks are held. It is A's slot, so it sends what A sends.
+    AKGamepadButton *_jumpPad;
     NSMutableDictionary<NSString *,NSValue *> *_dragOrigins;
     UIView *_settings;
     UIButton *_editDone, *_editReset;
@@ -460,7 +468,14 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         _rightStick.accessibilityLabel = AKHostLocalized(@"touch.gamepad.rightStick");
         _leftStick.accessibilityIdentifier = @"tolkara.gamepad.leftStick"; _rightStick.accessibilityIdentifier = @"tolkara.gamepad.rightStick";
         [left addSubview:_leftStick]; [right addSubview:_rightStick];
-        _items = @{@"left":left,@"right":right,@"LB":slots[GCInputLeftShoulder],@"LT":slots[GCInputLeftTrigger],
+        _jumpPad = [AKGamepadButton new];
+        _jumpPad.slot = GCInputButtonA; _jumpPad.element = _jumpButton.element;
+        [_jumpPad setTitle:AKHostLocalized(@"touch.gamepad.jump") forState:UIControlStateNormal];
+        _jumpPad.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+        _jumpPad.layer.cornerRadius = AKFloatJumpSize / 2;
+        _jumpPad.accessibilityLabel = AKHostLocalized(@"touch.gamepad.jump");
+        [self addSubview:_jumpPad];
+        _items = @{@"jump":_jumpPad,@"left":left,@"right":right,@"LB":slots[GCInputLeftShoulder],@"LT":slots[GCInputLeftTrigger],
             @"RB":slots[GCInputRightShoulder],@"RT":slots[GCInputRightTrigger],@"menu":slots[GCInputButtonMenu]};
         for (NSString *name in _items) {
             UIView *item = _items[name]; item.accessibilityIdentifier = [@"wolkaraforever.layout." stringByAppendingString:name];
@@ -469,6 +484,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
             UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
             pan.delegate = self; [item addGestureRecognizer:pan];
         }
+        _jumpPad.accessibilityIdentifier = @"wolkaraforever.controls.jump"; // not A's: both exist
         _editDone = [UIButton buttonWithType:UIButtonTypeSystem];
         [_editDone setTitle:AKHostLocalized(@"touch.gamepad.doneEditing") forState:UIControlStateNormal];
         _editDone.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.96];
@@ -786,7 +802,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     NSArray<UIView *> *placed = _items.allValues;
     for (AKGamepadButton *button in _buttons.allValues) {
         BOOL jump = [button.slot isEqualToString:GCInputButtonA];
-        if (sticksOnly) button.hidden = !jump;
+        if (sticksOnly) button.hidden = !jump || [self floatingActive]; // floating has its own Jump
         else if (![placed containsObject:button]) button.hidden = NO;
         if (jump) [button setTitle:sticksOnly ? AKHostLocalized(@"touch.gamepad.jump") : @"A" forState:UIControlStateNormal];
     }
@@ -813,6 +829,10 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     _editDone.hidden = _editReset.hidden = _hint.hidden = !_editing;
     _editGrid.hidden = _editAxes.hidden = !_editing;
     BOOL floating = [self floatingActive];
+    // The editor shows the Jump button too, so it can be put where the thumb wants it.
+    _jumpPad.hidden = !(floating || (_editing && [self floatingChosen]));
+    _jumpPad.enabled = !self.configuring || _editing;
+    if (_jumpPad.hidden) [_jumpPad releaseInput];
     // Leaving the floating arrangement - the switch, the settings, a mode change - lets go of
     // every stick, so nothing stays held and no auto-run keeps going.
     if (!floating && (_leftStick.floating || _rightStick.floating)) [self reset];
@@ -829,8 +849,10 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
 // so AKInterfaceModeIsMobile() is the only thing that decides it: a hand-edited or saved
 // preference cannot turn it on in Standard.
 - (BOOL)floatingActive {
-    return AKInterfaceModeIsMobile() && _preferences.floatingSticks && _preferences.sticksOnly &&
-        _controlsVisible && !self.configuring;
+    return [self floatingChosen] && _controlsVisible && !self.configuring;
+}
+- (BOOL)floatingChosen {
+    return AKInterfaceModeIsMobile() && _preferences.floatingSticks && _preferences.sticksOnly;
 }
 - (void)showAutoRun:(NSInteger)stage {
     UIView *ring = _items[@"left"];
@@ -878,7 +900,8 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     [stick cancelTrackingWithEvent:nil];
     return NO;
 }
-// A press in a thumb's half is that stick's; the corner beyond the camera stick is the jump;
+// A press on the Jump button is the jump, whatever it lies over and whatever the sticks are doing;
+// a press in a thumb's half is that stick's; the corner beyond the camera stick is the jump too;
 // everywhere else - including any area the player reserved - is not ours, so the touch goes on
 // to whatever is underneath. Nothing here forwards a touch by hand: returning nil is the app's
 // own hit-testing doing it.
@@ -887,7 +910,10 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     if (size.width <= 0 || size.height <= 0) return nil;
     CGFloat h = size.height;
     CGFloat fx = point.x / size.width, fy = point.y / h;
-    // The areas the player reserved come first and win outright: a touch there belongs to the
+    CGFloat fromJump = hypot(point.x - _jumpPad.center.x, point.y - _jumpPad.center.y);
+    CGFloat jumpRadius = _jumpPad.frame.size.width / 2;
+    if (fromJump <= jumpRadius) return _jumpPad;
+    // The areas the player reserved come next and win over the rest: a touch there belongs to the
     // game, or to whatever was installed in it.
     for (NSDictionary<NSString *, NSNumber *> *area in _preferences.keepFree) {
         CGFloat ax = area[@"x"].doubleValue, ay = area[@"y"].doubleValue;
@@ -901,10 +927,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         if (CGRectContainsPoint(zone.frame, point)) return zone;
     }
     CGFloat corner = hypot(size.width - point.x, h - point.y);
-    if (corner <= AKFloatJumpRadius * h) {
-        AKGamepadButton *jump = _jumpButton;
-        return jump.enabled ? jump : nil;
-    }
+    if (fromJump <= jumpRadius + AKFloatJumpSlop || corner <= AKFloatJumpRadius * h) return _jumpPad;
     if (fx <= AKFloatLeftMaxX && (fy >= AKFloatLeftLowY || (fx >= AKFloatLeftMinX && fy >= AKFloatLeftMinY)))
         return [self stickHeld:_leftStick event:event] ? _sink : _leftStick;
     if (fx >= AKFloatRightMinX && fy >= AKFloatRightMinY && fy <= AKFloatRightMaxY)
@@ -973,6 +996,9 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         [self place:@"left" frame:CGRectMake(left,bottom-side,side,side) baseSize:CGSizeMake(216,216) safe:safe];
     if (!(floating && _rightStick.held))
         [self place:@"right" frame:CGRectMake(right-side,bottom-side,side,side) baseSize:CGSizeMake(216,216) safe:safe];
+    CGFloat jumpSide = MAX(44,AKFloatJumpSize*_preferences.frontScale);
+    [self place:@"jump" frame:CGRectMake(right-jumpSide,bottom-jumpSide,jumpSide,jumpSide)
+        baseSize:CGSizeMake(AKFloatJumpSize,AKFloatJumpSize) safe:safe];
     _leftStick.frame = _rightStick.frame = CGRectMake(56,56,104,104);
     NSArray *leftNames = @[@"dpad.up",@"dpad.right",@"dpad.down",@"dpad.left"];
     NSArray *rightNames = @[GCInputButtonY,GCInputButtonB,GCInputButtonA,GCInputButtonX];
@@ -1357,6 +1383,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [self releaseStickButton:@"reset"];
     for (AKGamepadButton *zone in _zoneButtons) [zone releaseInput];
     for (AKGamepadButton *button in _buttons.allValues) [button releaseInput];
+    [_jumpPad releaseInput];
     [_leftStick reset]; [_rightStick reset];
 }
 @end
@@ -1882,6 +1909,7 @@ static const NSTimeInterval AKWalkPinchWindow = 0.15;
         };
         for (AKGamepadButton *button in _overlay.buttons.allValues)
             [button addTarget:self action:@selector(buttonChanged:) forControlEvents:UIControlEventValueChanged];
+        [_overlay.jumpPad addTarget:self action:@selector(buttonChanged:) forControlEvents:UIControlEventValueChanged];
         [_overlay.leftStick addTarget:self action:@selector(stickChanged:) forControlEvents:UIControlEventValueChanged];
         [_overlay.rightStick addTarget:self action:@selector(stickChanged:) forControlEvents:UIControlEventValueChanged];
         _active = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;

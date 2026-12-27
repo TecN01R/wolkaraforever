@@ -1448,7 +1448,14 @@ static void TestFloating(UIView *host, AKPreviewGamepad *manager) {
     CGPoint (^at)(CGFloat,CGFloat)=^CGPoint(CGFloat fx,CGFloat fy) {
         return [overlay convertPoint:CGPointMake(CGRectGetMinX(b)+b.size.width*fx,CGRectGetMinY(b)+b.size.height*fy) toView:host];
     };
-    UIView *jump=Button(host,GCInputButtonA);
+    // The arrangement has its own Jump button, visible at rest; A's place on the camera ring is
+    // not drawn, because that ring fades out and follows the thumb.
+    UIControl *jump=(id)Find(host,@"wolkaraforever.controls.jump");
+    assert(jump && !jump.hidden && jump.enabled && jump.alpha>=0.05-0.001 && jump.superview==overlay);
+    assert(fabs(jump.alpha-((AKGamepadLayout *)[overlay valueForKey:@"preferences"]).opacity)<0.001);
+    assert(Find(host,[@"tolkara.gamepad." stringByAppendingString:GCInputButtonA]).hidden);
+    CGPoint onJump=[overlay convertPoint:jump.center toView:host];
+    assert([host hitTest:onJump withEvent:nil]==jump);
     // Each thumb's half is its stick; outside them the touch is the game's (the host itself,
     // because the overlay declined it).
     assert([host hitTest:at(0.25,0.70) withEvent:nil]==leftStick);
@@ -1478,6 +1485,33 @@ static void TestFloating(UIView *host, AKPreviewGamepad *manager) {
     [prefs addKeepFreeAreaWithX:1.5 y:-2 width:0 height:0];
     assert(prefs.keepFree.count==0);
     assert([host hitTest:at(0.70,0.50) withEvent:nil]==rightStick);
+    // The Jump button wins over a reserved area, and over the camera half when it is moved there;
+    // it stays where it is, visible and pressable, while the camera stick is held.
+    [prefs addKeepFreeAreaWithX:0.5 y:0.1 width:0.5 height:0.9];
+    assert([host hitTest:onJump withEvent:nil]==jump);
+    [prefs clearKeepFreeAreas];
+    CGRect jumpHome=jump.frame, movedJump=jump.frame;
+    movedJump.origin=CGPointMake(b.size.width*0.75,b.size.height*0.45);
+    [prefs moveItem:@"jump" toFrame:movedJump inBounds:UIEdgeInsetsInsetRect(b,overlay.safeAreaInsets)];
+    [overlay setNeedsLayout]; [overlay layoutIfNeeded];
+    assert(fabs(jump.frame.origin.x-movedJump.origin.x)<1 && fabs(jump.frame.origin.y-movedJump.origin.y)<1);
+    AKFixtureTouch *cameraTouch=[AKFixtureTouch new];
+    cameraTouch.point=CGPointMake(CGRectGetMidX(rightStick.bounds),0);
+    [(UIControl *)rightStick beginTrackingWithTouch:cameraTouch withEvent:nil]; [overlay layoutIfNeeded];
+    assert([host hitTest:[overlay convertPoint:jump.center toView:host] withEvent:nil]==jump && !jump.hidden);
+    assert(fabs(jump.frame.origin.x-movedJump.origin.x)<1);
+    AKFixtureHostView *keyedHost=(id)host; keyedHost.recordsKeys=YES;
+    NSUInteger keysBefore=keyedHost.keys.count;
+    [jump sendActionsForControlEvents:UIControlEventTouchDown]; Drain();
+    assert(keyedHost.keys.count==keysBefore+1 && [keyedHost.keys.lastObject isEqual:@"49' 'down"]);
+    assert([[rightStick valueForKey:@"held"] boolValue]);
+    [jump sendActionsForControlEvents:UIControlEventTouchUpInside]; Drain();
+    assert(keyedHost.keys.count==keysBefore+2 && [keyedHost.keys.lastObject isEqual:@"49' 'up"]);
+    keyedHost.recordsKeys=NO;
+    [(UIControl *)rightStick cancelTrackingWithEvent:nil];
+    // Reset Positions puts it back.
+    [prefs resetPositions]; [overlay setNeedsLayout]; [overlay layoutIfNeeded];
+    assert(fabs(jump.frame.origin.x-jumpHome.origin.x)<1 && fabs(jump.frame.origin.y-jumpHome.origin.y)<1);
     // A stick held by one finger is not grabbed by another touch in its half.
     AKFixtureTouch *touch=[AKFixtureTouch new];
     touch.point=CGPointMake(CGRectGetMidX(leftStick.bounds),0);
