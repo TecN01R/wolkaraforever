@@ -19,9 +19,6 @@ correctness.
 
 ### Removed
 
-- **Reset Positions in the layout editor** (added 2026-11-26), at the owner's request. The in-game
-  touch controls are upstream's again. **Reset to defaults** in the touch settings still puts every
-  control back.
 - **Jump instead of camera stick** (this branch only, added 2026-11-26), at the owner's request. With
   **Sticks and jump only** on, the camera stick is back.
 
