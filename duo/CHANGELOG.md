@@ -13,12 +13,10 @@ correctness.
 
 ### Changed
 
-- **Jump instead of camera stick works with floating sticks** (this branch only). The switch was
-  removed on 2026-12-26 and is back. With floating sticks its jump used to be an invisible corner;
-  now the same round **Jump** button is always on screen in both arrangements, also while the
-  movement stick is held, and it can be moved in **Edit layout**. On screen in the game on the Duo.
-- **Jump button size**, a slider of its own (this branch only). Jump no longer grows with the sticks,
-  and starts at about half its earlier size. Not yet tried on the device.
+- **Jump instead of camera stick is back, without a button of its own** (this branch only). The switch
+  was removed on 2026-12-26. With it on there is no camera stick, and the bottom right corner jumps,
+  where WolkaraRoue draws its jump icon, with fixed and with floating sticks. The app draws nothing
+  there. Not yet tried on the device.
 
 ### Fixed
 
@@ -27,9 +25,6 @@ correctness.
   stick now appears and steers only once the thumb moves. A tap goes to the game as a click, and a
   press of about half a second is a right click when it lifts (use an item). A drag there is still the
   stick: a window's text cannot be scrolled in that half. Not yet tried on the device.
-- **The jump icon in the bottom right corner works again** (this branch only). With **Jump instead of
-  camera stick** and floating sticks, WolkaraRoue's icon there did nothing; it now jumps, as the Jump
-  button does. Not yet tried on the device.
 - **WolkaraRoue: action buttons turned gray in combat** (this branch only). The game hides cooldown
   times from add-ons in combat, and the wheel took a move that was ready for one on cooldown. The
   buttons now show what the game's own do: never gray for a cooldown, blue without enough rage or

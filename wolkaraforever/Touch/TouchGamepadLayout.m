@@ -82,7 +82,6 @@ NSString *AKGamepadStickButtonElement(NSString *element) {
         self.frontScale = Number(values[@"frontScale"],1);
         self.moveSensitivity = Number(values[@"moveSensitivity"],1);
         self.cameraSensitivity = Number(values[@"cameraSensitivity"],1);
-        self.jumpScale = Number(values[@"jumpScale"],0.6);
         self.hapticsEnabled = Number(values[@"hapticsEnabled"],1) != 0;
         // Keep existing layouts in their original order. New/reset layouts put
         // triggers inside; an explicit stored choice always takes precedence.
@@ -166,7 +165,6 @@ NSString *AKGamepadStickButtonElement(NSString *element) {
 - (void)setFrontScale:(CGFloat)value { _frontScale = Clamp(value,0.65,1.4,1); }
 - (void)setMoveSensitivity:(CGFloat)value { _moveSensitivity = Clamp(value,0.3,1,1); }
 - (void)setCameraSensitivity:(CGFloat)value { _cameraSensitivity = Clamp(value,0.3,1,1); }
-- (void)setJumpScale:(CGFloat)value { _jumpScale = Clamp(value,0.45,1.3,0.6); }
 - (CGRect)frameForItem:(NSString *)item defaultFrame:(CGRect)frame inBounds:(CGRect)bounds {
     CGFloat width = MAX(0,MIN(frame.size.width,bounds.size.width));
     CGFloat height = MAX(0,MIN(frame.size.height,bounds.size.height));
@@ -196,7 +194,6 @@ NSString *AKGamepadStickButtonElement(NSString *element) {
         @"opacity":@(_opacity),@"rearScale":@(_rearScale),
         @"frontScale":@(_frontScale),@"hapticsEnabled":@(_hapticsEnabled),@"swapShoulders":@(_swapShoulders),
         @"moveSensitivity":@(_moveSensitivity),@"cameraSensitivity":@(_cameraSensitivity),
-        @"jumpScale":@(_jumpScale),
         @"performanceOverlayEnabled":@(_performanceOverlayEnabled),@"sticksOnly":@(_sticksOnly),
         @"floatingSticks":@(_floatingSticks),@"jumpReplacesCameraStick":@(_jumpReplacesCameraStick),
         @"keepFree":_keepFree,@"elements":_elements,
@@ -205,7 +202,7 @@ NSString *AKGamepadStickButtonElement(NSString *element) {
 }
 - (void)reset {
     self.opacity = 0.8; self.rearScale = 1; self.frontScale = 1;
-    self.moveSensitivity = 1; self.cameraSensitivity = 1; self.jumpScale = 0.6;
+    self.moveSensitivity = 1; self.cameraSensitivity = 1;
     self.hapticsEnabled = YES; self.swapShoulders = YES;
     self.performanceOverlayEnabled = NO;
     self.sticksOnly = AKInterfaceModeIsMobile();
@@ -393,7 +390,6 @@ static const NSUInteger AKGamepadMaximumZones = 6;
              @"abilityZones":[self abilityZones],
              @"opacity":@(_opacity), @"rearScale":@(_rearScale), @"frontScale":@(_frontScale),
              @"moveSensitivity":@(_moveSensitivity), @"cameraSensitivity":@(_cameraSensitivity),
-             @"jumpScale":@(_jumpScale),
              @"hapticsEnabled":@(_hapticsEnabled), @"swapShoulders":@(_swapShoulders),
              @"performanceOverlayEnabled":@(_performanceOverlayEnabled),
              @"sticksOnly":@(_sticksOnly), @"floatingSticks":@(_floatingSticks),
@@ -415,7 +411,6 @@ static const NSUInteger AKGamepadMaximumZones = 6;
     self.frontScale = Number(values[@"frontScale"],_frontScale);
     self.moveSensitivity = Number(values[@"moveSensitivity"],_moveSensitivity);
     self.cameraSensitivity = Number(values[@"cameraSensitivity"],_cameraSensitivity);
-    self.jumpScale = Number(values[@"jumpScale"],_jumpScale);
     if ([values[@"hapticsEnabled"] isKindOfClass:NSNumber.class]) _hapticsEnabled = [values[@"hapticsEnabled"] boolValue];
     if ([values[@"swapShoulders"] isKindOfClass:NSNumber.class]) _swapShoulders = [values[@"swapShoulders"] boolValue];
     if ([values[@"performanceOverlayEnabled"] isKindOfClass:NSNumber.class]) _performanceOverlayEnabled = [values[@"performanceOverlayEnabled"] boolValue];

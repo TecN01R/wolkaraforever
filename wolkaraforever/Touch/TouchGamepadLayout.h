@@ -57,9 +57,6 @@ typedef NS_ENUM(NSInteger, AKGamepadLayoutMode) {
 /// gentle, and lower the top speed (about half at 0.3). Shaped by AKTouchGamepadShapeStick.
 @property(nonatomic) CGFloat moveSensitivity;
 @property(nonatomic) CGFloat cameraSensitivity;
-// The size of the Jump button that replaces the camera stick, on its own: 1 is the camera
-// stick's 104 points, and it starts at 0.6 (62 points).
-@property(nonatomic) CGFloat jumpScale;
 @property(nonatomic) BOOL hapticsEnabled;
 // Swap the visual shoulder slots only; controller element identities are unchanged.
 @property(nonatomic) BOOL swapShoulders;
