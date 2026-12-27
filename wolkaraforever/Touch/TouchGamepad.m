@@ -122,6 +122,9 @@ CGPoint AKTouchGamepadShapeStick(CGPoint position, CGFloat sensitivity) {
 // of a double tap. Nothing about movement changes: this is measured after the finger is gone,
 // and a tap that travelled is not reported at all.
 @property(nonatomic, copy, nullable) void (^tapRecognized)(NSTimeInterval time);
+// Floating only: the thumb lifted without ever steering, so the tap was for what the game draws
+// there. The point is in the ring's container; `held` is a press long enough for a right click.
+@property(nonatomic, copy, nullable) void (^gameTapped)(CGPoint point, BOOL held);
 @property(nonatomic, readonly) BOOL autoRunning;
 - (void)pollAutoRun:(NSTimeInterval)now;
 - (void)reset;
@@ -142,6 +145,9 @@ CGPoint AKTouchGamepadShapeStick(CGPoint position, CGFloat sensitivity) {
 static const CGFloat AKStickTapTravel = 8;
 static const NSTimeInterval AKStickTapDuration = 0.35;
 static const NSTimeInterval AKStickDoubleTapInterval = 0.32;
+// A floating stick's tap goes on to the game: a right click once it was held as long as the game's
+// own direct touch asks (AKDirectHoldDelay), nothing at all for a thumb that only rested there.
+static const NSTimeInterval AKStickGameHold = 0.45, AKStickGameRest = 1.5;
 // A stick button is a press, not a hold: it is released by itself after this, by a lifecycle
 // exit, or by leaving the arrangement, whichever comes first.
 static const NSTimeInterval AKStickButtonHold = 0.12;
@@ -163,6 +169,11 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
     CGPoint _tapLast;
     CGFloat _tapTravel;
     BOOL _tapMoved;
+    // Floating: the thumb is down and has not moved yet, so this may still be a tap on the game.
+    // Nothing is drawn and nothing is steered until it moves.
+    BOOL _undecided;
+    CGPoint _landed;      // in the stick, once the ring is under the thumb
+    CGPoint _landedAt;    // in the ring's container
 }
 - (void)setWalk:(BOOL)walk {
     _walk = walk;
@@ -300,9 +311,13 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
     _tapTravel = 0;
     _tapMoved = NO;
     if (_autoRunning) { _autoRunning = NO; [self setAutoStage:0]; }
+    _undecided = NO;
     if (_floating && ring.superview) {
-        ring.center = [touch locationInView:ring.superview];
-        ring.alpha = _activeAlpha > 0 ? _activeAlpha : 1;
+        ring.center = _landedAt = [touch locationInView:ring.superview];
+        _landed = [touch locationInView:self];
+        _undecided = YES;
+        [self updatePosition:CGPointZero];
+        return YES;
     }
     [self updatePosition:AKTouchGamepadStickPosition([touch locationInView:self],self.bounds.size)]; return YES;
 }
@@ -314,6 +329,12 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
     // A finger that leaves the tap's circle is steering, not tapping: the pending tap is gone
     // for good, so a drag can never become a stick button on the way back.
     if (_tapTravel > AKStickTapTravel) _tapMoved = YES;
+    if (_undecided) {
+        // Distance from the landing, not the way travelled: a thumb held still trembles.
+        if (hypot(point.x - _landed.x, point.y - _landed.y) <= AKStickTapTravel) return YES;
+        _undecided = NO;
+        self.superview.alpha = _activeAlpha > 0 ? _activeAlpha : 1;
+    }
     [self updatePosition:AKTouchGamepadStickPosition(point,self.bounds.size)];
     [self trackAutoRun:touch];
     return YES;
@@ -321,6 +342,8 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
 - (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event {
     (void)event;
     _held = NO;
+    BOOL forGame = _undecided && !_stoppedRun;
+    NSTimeInterval pressed = touch.timestamp - _tapStarted;
     BOOL tap = !_tapMoved && _tapTravel <= AKStickTapTravel && touch &&
         isfinite(touch.timestamp) && isfinite(_tapStarted) &&
         touch.timestamp >= _tapStarted && touch.timestamp - _tapStarted <= AKStickTapDuration;
@@ -336,6 +359,8 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
     // Reported after the reset, so the tap is judged against a stick that is already let go of:
     // a gesture never depends on the position the tap left behind.
     if (tap && self.tapRecognized) self.tapRecognized(touch.timestamp);
+    if (forGame && touch && pressed >= 0 && pressed <= AKStickGameRest && self.gameTapped)
+        self.gameTapped(_landedAt, pressed >= AKStickGameHold);
     if (_stoppedRun) { _stoppedRun = NO; return; }
 }
 - (void)cancelTrackingWithEvent:(UIEvent *)event {
@@ -348,7 +373,7 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
 - (void)reset {
     // Every reset is a release: the overlay resets on settings, on the keyboard and when the
     // controls hide, and a stick that kept _held would refuse the next finger.
-    _held = NO; _autoRunning = NO; _forwardSince = 0; _stoppedRun = NO;
+    _held = NO; _autoRunning = NO; _forwardSince = 0; _stoppedRun = NO; _undecided = NO;
     [self setAutoStage:0];
     [self updatePosition:CGPointZero];
 }
@@ -544,6 +569,13 @@ static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
         _rightStick.tapRecognized = ^(NSTimeInterval time) {
             AKGamepadOverlay *overlay = weakOverlay;
             if (overlay) [overlay stickTapped:overlay->_rightStick at:time];
+        };
+        // The overlay lies over the host, which is the one that can click.
+        _leftStick.gameTapped = _rightStick.gameTapped = ^(CGPoint point, BOOL held) {
+            AKGamepadOverlay *overlay = weakOverlay;
+            UIView *host = overlay.superview;
+            if (!host || overlay.configuring || ![host respondsToSelector:@selector(touchTapAt:right:)]) return;
+            [(id<AKTouchControlsDelegate>)host touchTapAt:[overlay convertPoint:point toView:host] right:held];
         };
         // Common modes, because the guest drives the main run loop in modes of its own while it
         // runs; a default-mode timer would wait for the game to return to the default mode.

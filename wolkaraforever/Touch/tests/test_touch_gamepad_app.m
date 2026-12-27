@@ -206,8 +206,13 @@ static void WalkWait(UIView *overlay, NSTimeInterval seconds) { gWalkNow += seco
 @property BOOL recordsKeys;
 @property(readonly) NSMutableArray<NSString *> *keys;
 @property(readonly) NSMutableArray<NSString *> *sunk;
+// Taps the floating stick gave back to the game: "left" or "right", and where the last one was.
+@property(readonly) NSMutableArray<NSString *> *taps;
+@property CGPoint lastTap;
 @end
-@implementation AKFixtureHostView { NSMutableArray<NSString *> *_keys, *_sunk; }
+@implementation AKFixtureHostView { NSMutableArray<NSString *> *_keys, *_sunk, *_taps; }
+- (NSMutableArray<NSString *> *)taps { if (!_taps) _taps=[NSMutableArray new]; return _taps; }
+- (void)touchTapAt:(CGPoint)point right:(BOOL)right { self.lastTap=point; [self.taps addObject:right ? @"right" : @"left"]; }
 - (NSMutableArray<NSString *> *)keys { if (!_keys) _keys=[NSMutableArray new]; return _keys; }
 - (NSMutableArray<NSString *> *)sunk { if (!_sunk) _sunk=[NSMutableArray new]; return _sunk; }
 - (void)touchKey:(unsigned short)code characters:(NSString *)characters modifiers:(NSUInteger)modifiers pressed:(BOOL)pressed {
@@ -1555,6 +1560,11 @@ static void TestFloating(UIView *host, AKPreviewGamepad *manager) {
     UIControl *stick=(id)leftStick;
     [stick beginTrackingWithTouch:touch withEvent:nil];
     assert([host hitTest:at(0.25,0.80) withEvent:nil]!=leftStick);
+    // The thumb has not moved yet: no ring is drawn over the game and nothing is steered.
+    assert(leftStick.superview.alpha<0.05 && CGPointEqualToPoint([[leftStick valueForKey:@"position"] CGPointValue],CGPointZero));
+    touch.point=CGPointMake(CGRectGetMidX(leftStick.bounds),-20);
+    [stick continueTrackingWithTouch:touch withEvent:nil];
+    assert(leftStick.superview.alpha>0.05 && [[leftStick valueForKey:@"position"] CGPointValue].y>0.9);
     // Auto-run: a forward hold arms it after two seconds, a drag up confirms, the release runs.
     UIView *lock=Find(host,@"wolkaraforever.controls.autorunLock");
     UIView *badge=Find(host,@"wolkaraforever.controls.autorun");
@@ -1575,9 +1585,29 @@ static void TestFloating(UIView *host, AKPreviewGamepad *manager) {
     [stick endTrackingWithTouch:touch withEvent:nil];
     CGPoint stopped=[[leftStick valueForKey:@"position"] CGPointValue];
     assert(fabs(stopped.x)<0.01 && fabs(stopped.y)<0.01);
+    // A thumb that lifts where it landed was a tap on what the game draws there; held, a right click.
+    // Not the touch that stopped the run just now, not a rest, not a drag.
+    AKFixtureHostView *game=(id)host;
+    assert(game.taps.count==0);
+    CGPoint spot=[overlay convertPoint:at(0.25,0.70) fromView:host];
+    void (^press)(NSTimeInterval,CGFloat)=^(NSTimeInterval seconds,CGFloat travel) {
+        touch.point=spot; touch.when=1000; [stick beginTrackingWithTouch:touch withEvent:nil];
+        touch.when=1000+seconds;
+        touch.point=CGPointMake(spot.x+travel,spot.y); [stick continueTrackingWithTouch:touch withEvent:nil];
+        [stick endTrackingWithTouch:touch withEvent:nil]; touch.when=0;
+    };
+    press(0.1,3);
+    assert(game.taps.count==1 && [game.taps.lastObject isEqual:@"left"]);
+    assert(hypot(game.lastTap.x-at(0.25,0.70).x,game.lastTap.y-at(0.25,0.70).y)<1);
+    press(0.6,0);
+    assert(game.taps.count==2 && [game.taps.lastObject isEqual:@"right"]);
+    press(3,0); press(0.1,30);
+    assert(game.taps.count==2 && leftStick.superview.alpha<0.05);
     // Leaving the arrangement lets go of everything, including a run.
-    touch.point=CGPointMake(CGRectGetMidX(leftStick.bounds),0);
+    touch.point=CGPointMake(CGRectGetMidX(leftStick.bounds),CGRectGetMidY(leftStick.bounds));
     [stick beginTrackingWithTouch:touch withEvent:nil];
+    touch.point=CGPointMake(CGRectGetMidX(leftStick.bounds),-20);
+    [stick continueTrackingWithTouch:touch withEvent:nil];
     [stick pollAutoRun:200]; [stick pollAutoRun:203];
     touch.point=CGPointMake(CGRectGetMidX(leftStick.bounds),-100);
     [stick continueTrackingWithTouch:touch withEvent:nil];
@@ -3060,6 +3090,10 @@ static void TestLifecycle(UIView *host) {
         touch.point=CGPointMake(CGRectGetMinX(b)+b.size.width*0.75,CGRectGetMinY(b)+b.size.height*0.60);
         touch.fixtureView=rightStick;
         assert([rightStick beginTrackingWithTouch:touch withEvent:nil]);
+        // The ring is drawn once the thumb moves; back at its landing the knob is centred again.
+        CGPoint landing=touch.point;
+        touch.point=CGPointMake(landing.x+30,landing.y); [rightStick continueTrackingWithTouch:touch withEvent:nil];
+        touch.point=landing; [rightStick continueTrackingWithTouch:touch withEvent:nil];
         [self captureState:named(@"floating-held") into:names];
         [rightStick cancelTrackingWithEvent:nil];
     } else {

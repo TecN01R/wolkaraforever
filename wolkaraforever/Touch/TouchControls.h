@@ -133,6 +133,9 @@ extern void AKTouchReleaseEverything(void);
 - (void)touchControlSettings;
 // One key pressed or released, held as long as a control is (patch 0059).
 - (void)touchKey:(unsigned short)code characters:(NSString *)characters pressed:(BOOL)pressed;
+// A tap a control took that was meant for the game under it: a click there, in the host's own
+// coordinates (patch 0908).
+- (void)touchTapAt:(CGPoint)point right:(BOOL)right;
 @end
 
 // Toolbar above the guest layer, with a separate native draft panel above

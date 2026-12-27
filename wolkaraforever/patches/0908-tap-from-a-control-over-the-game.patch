@@ -1,0 +1,44 @@
+# WolkaraForever layer patch 0908 - a tap that a control over the game took is given back as a click
+#
+# Why: with floating sticks the movement stick owns the whole left of the screen, so every touch there
+# was the stick's and never reached what the game draws under it: a quest's Accept, a bag. The stick now
+# waits for the thumb to move before it steers; a thumb that lifts without moving was a tap on the game,
+# and this is how the stick (Touch/TouchGamepad.m) hands it over: touchTapAt:right:.
+#
+# touchPointerAt:click: (patch 0081) is not used: it ends another finger's camera drag, and it has no
+# right click. touchButton:pressed: has one but switches the drawn trackpad pointer on.
+#
+# Applies after: 0055, 0081, 0093.
+# Applies to: translation/AppKit/AppKit.m
+#
+--- a/translation/AppKit/AppKit.m
++++ b/translation/AppKit/AppKit.m
+@@ -883,6 +883,28 @@
+     [self postMouse:NSEventTypeLeftMouseDown at:p button:0];
+     [self postMouse:NSEventTypeLeftMouseUp at:p button:0];
+ }
++// A tap a control over the game took and gives back: the thumb landed where the floating stick lives and never
++// moved, so it was for what the game draws there (patch 0908). The pointer arrives first and the click follows
++// a few frames later, as under a finger, so the game's button knows it is hovered before it is pressed. Not
++// while another finger or a mouse has the pointer: a tap never ends somebody's camera drag.
++- (BOOL)touchTapBlocked {
++    return _touchControls.trackpadEnabled || [self usesRelativeMouse] || [self directGestureActive] || _syntheticLeft || _syntheticRight;
++}
++- (void)touchTapAt:(CGPoint)p right:(BOOL)right {
++    if (!CGRectContainsPoint(self.bounds, p) || [self touchTapBlocked]) return;
++    if ([self ak_consumeBatterySaverInput:@"touch"]) return;
++    [self postMouse:NSEventTypeMouseMoved at:p button:0];
++    __weak AKHostView *weakSelf = self;
++    NSTimer *click = [NSTimer timerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *timer) {
++        (void)timer;
++        AKHostView *host = weakSelf;
++        if (!host || [host touchTapBlocked]) return;
++        [host postMouse:right ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown at:p button:right];
++        [host postMouse:right ? NSEventTypeRightMouseUp : NSEventTypeLeftMouseUp at:p button:right];
++        AKLog(@"direct touch: a tap on the stick's half became a %@ click", right ? @"right" : @"left");
++    }];
++    [NSRunLoop.mainRunLoop addTimer:click forMode:NSRunLoopCommonModes];
++}
+ // The app is leaving the screen (a call, Control Centre, the app switcher, Home) while a finger or a mouse
+ // button is down (TouchControls.m's AKTouchReleaseEverything, iPad touch only): a drag's button comes up where
+ // it was, a tap or hold still waiting never fires, and the rest of that finger's gesture posts nothing - the
