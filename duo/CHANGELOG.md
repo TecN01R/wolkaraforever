@@ -20,6 +20,9 @@ correctness.
 
 ### Fixed
 
+- **WolkaraRoue's chat, "Tap to type...", did nothing** (this branch only). The add-on asks the app for
+  the keyboard with a short signal, and the app never answered it. It now opens the keyboard. Not yet
+  tried on the device.
 - **Floating sticks covered the game's own buttons** (this branch only, patch 0908). Every touch in
   the stick's half was the stick's, so a quest's **Accept** or a bag under it could not be tapped. The
   stick now appears and steers only once the thumb moves. A tap goes to the game as a click, and a

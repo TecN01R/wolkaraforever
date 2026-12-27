@@ -748,6 +748,7 @@ static const NSInteger AKChatChipCount = 5;
     // Whether one of the game's password fields has the keyboard: the game asked for secure
     // event input (Carbon adapter, patch 0058).
     BOOL _protectedField;
+    NSTimeInterval _protectedSince;   // when secure input last came on, for the add-on's "Tap to type"
     // iPad touch: the keyboard for the game's password box, typed by hand (no password is stored or logged; no AutoFill ). Nil in
     // every other mode.
     AKTouchTextBridge *_textBridge;
@@ -1518,6 +1519,9 @@ static const NSTimeInterval AKSystemKeyboardWait = 0.8, AKSystemKeyboardLateWait
 // Return sends them. The log names the kind of line only: this keyboard also types
 // passwords, and their length is not the log's business.
 static const unsigned short AKKeyF12 = 111;
+// How long the add-on's type row holds secure input: 0.3 s, longer when a frame is late. A real password box keeps it
+// for as long as the player types.
+static const NSTimeInterval AKTypeRowMinSeconds = 0.15, AKTypeRowMaxSeconds = 0.8;
 - (void)secureEventInputChanged:(NSNotification *)note {
     BOOL enabled = [note.userInfo[@"enabled"] boolValue];
     if (_worldSignal) _worldSignal.sheetPulses = AKTouchCurrentContract().sheetPulses;
@@ -1527,6 +1531,17 @@ static const unsigned short AKKeyF12 = 111;
         BOOL changed = protectedField != _protectedField;
         _protectedField = protectedField;
         if (!changed) return;
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime, held = now - _protectedSince;
+        if (protectedField) _protectedSince = now;
+        else if (_mobileInterface && held >= AKTypeRowMinSeconds && held <= AKTypeRowMaxSeconds && [self appIsActive]) {
+            // WolkaraRoue's "Tap to type..." row: an add-on cannot open the phone's keyboard, so it gives a hidden
+            // password box the focus for 0.3 s (ChatTab.lua). It is over now, so what is typed next is chat.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (self->_protectedField || self.keyboardVisible) return;
+                AKLog(@"keyboard: the add-on's type row opens the keyboard");
+                [self toggleKeyboard];
+            });
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             [self updateSavedPasswordKey];
             AKLog(@"keyboard: protected field %@", self->_protectedField ? @"focused" : @"left");

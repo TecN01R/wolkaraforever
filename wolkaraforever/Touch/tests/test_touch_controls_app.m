@@ -3849,6 +3849,20 @@ static NSTimeInterval gSelfTestStarted;
                 [NSNotificationCenter.defaultCenter postNotificationName:@"AKSecureEventInputDidChangeNotification"
                                                                  object:nil userInfo:@{@"enabled": @NO}];
                 AKDrainFixtureEvents();
+                // The add-on's "Tap to type..." row holds secure input for 0.3 s: the mobile interface
+                // answers with the keyboard. A flicker and a real password box do not, nor does Standard.
+                void (^held)(NSTimeInterval)=^(NSTimeInterval seconds) {
+                    if (controls.keyboardVisible) [controls dismissKeyboard];
+                    AKFixturePostSecure(YES);
+                    [controls setValue:@(NSProcessInfo.processInfo.systemUptime-seconds) forKey:@"_protectedSince"];
+                    AKFixturePostSecure(NO);
+                    AKDrainFixtureEvents();
+                };
+                held(0.01); assert(!controls.keyboardVisible);
+                held(5); assert(!controls.keyboardVisible);
+                held(0.3); assert(controls.keyboardVisible == mobileInterface);
+                if (controls.keyboardVisible) [controls dismissKeyboard];
+                AKDrainFixtureEvents();
                 puts("SAVED_PASSWORD_KEY_PASS: the key shows only outside iPad touch, at the game's password field with experimental login on.");
                 fflush(stdout);
             }
