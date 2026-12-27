@@ -20,6 +20,14 @@ correctness.
 - **Jump button size**, a slider of its own (this branch only). Jump no longer grows with the sticks,
   and starts at about half its earlier size. Not yet tried on the device.
 
+### Fixed
+
+- **WolkaraRoue: action buttons turned gray in combat** (this branch only). The game hides cooldown
+  times from add-ons in combat, and the wheel took a move that was ready for one on cooldown. The
+  buttons now show what the game's own do: never gray for a cooldown, blue without enough rage or
+  mana, dark when unusable, a red flash while the auto attack or a repeating shot is on, a lit edge on
+  a queued move, and a range dot that turns red. Not yet tried on the device.
+
 ## 2026-12-26
 
 ### Fixed

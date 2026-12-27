@@ -62,10 +62,11 @@ function ns.ApplyButton(button)
     return true
 end
 
--- Le temps qui reste avant de pouvoir relancer, écrit en grand sur le sort, et son icône en
--- gris jusque-là : le balayage seul ne se lisait pas sur un petit bouton rond, et les chiffres
--- du jeu dépendent d'une option souvent désactivée. Le recharge global (moins de 2 s, après
--- chaque sort) garde son balayage, sans chiffre ni gris.
+-- Le temps qui reste avant de pouvoir relancer, écrit en grand sur le sort : le balayage seul
+-- ne se lisait pas sur un petit bouton rond, et les chiffres du jeu dépendent d'une option
+-- souvent désactivée. Le recharge global (moins de 2 s, après chaque sort) garde son balayage,
+-- sans chiffre. L'icône n'est jamais mise en gris : les boutons du jeu ne le font pas, et en
+-- combat les durées sont secrètes, si bien qu'un sort prêt passait pour désactivé.
 local GLOBAL_COOLDOWN = 2
 local ticking = {}
 
@@ -78,7 +79,6 @@ end
 local function StopTimer(button)
     ticking[button] = nil
     if button.timer then button.timer:SetText("") end
-    button.icon:SetDesaturated(false)
 end
 
 local ticker = CreateFrame("Frame")
@@ -103,7 +103,6 @@ local function Lockout(button, entry)
     local name = ns.SpellName(debuff)
     local ok, auraName, _, _, _, duration, expiration = pcall(AuraUtil.FindAuraByName, name, unit, "HARMFUL")
     if not ok or not auraName then return false end
-    button.icon:SetDesaturated(true)
     local timed = pcall(function()
         button.cooldown:SetCooldown(expiration - duration, duration)
         ticking[button] = expiration
@@ -113,8 +112,15 @@ local function Lockout(button, entry)
     return true
 end
 
-local function SecretCooldown(button, entry, start, duration, onGCD)
+-- En combat, le début et la durée sont secrets ; isActive et isOnGCD ne le sont jamais.
+local function SecretCooldown(button, entry, start, duration, onGCD, running)
     local cooldown = button.cooldown
+    StopTimer(button)
+    if running == false then
+        if cooldown.Clear then cooldown:Clear() end
+        cooldown:Hide()
+        return
+    end
     local drawn = false
     if entry.kind == "spell" and C_Spell and C_Spell.GetSpellCooldownDuration and cooldown.SetCooldownFromDurationObject then
         drawn = pcall(function() cooldown:SetCooldownFromDurationObject(C_Spell.GetSpellCooldownDuration(entry.id)) end)
@@ -122,27 +128,20 @@ local function SecretCooldown(button, entry, start, duration, onGCD)
     if not drawn then drawn = pcall(cooldown.SetCooldown, cooldown, start, duration) end
     if not drawn then cooldown:Hide(); return end
     cooldown:Show()
-    ticking[button] = nil
-    if button.timer then button.timer:SetText("") end
-    local known, global = pcall(function() return onGCD == true end)
-    if cooldown.SetHideCountdownNumbers then cooldown:SetHideCountdownNumbers(known and global) end
-    button.icon:SetDesaturated(not (known and global))
-    if not button.cooldownWatched then
-        button.cooldownWatched = true
-        cooldown:HookScript("OnCooldownDone", function() button.icon:SetDesaturated(false) end)
-    end
+    if cooldown.SetHideCountdownNumbers then cooldown:SetHideCountdownNumbers(onGCD == true) end
 end
 
 function ns.UpdateCooldown(button)
     local entry = button:GetEntry()
-    local start, duration, enable, onGCD
+    local start, duration, enable, onGCD, running
     if entry and entry.kind == "spell" then
-        start, duration, enable, onGCD = ns.SpellCooldown(entry.id)
+        start, duration, enable, onGCD, running = ns.SpellCooldown(entry.id)
     elseif entry and entry.kind == "item" then
         start, duration, enable = ns.ItemCooldown(entry.id)
     end
     local plain, active = pcall(function() return start and duration and duration > 0 and enable ~= 0 and enable ~= false end)
-    if not plain then return SecretCooldown(button, entry, start, duration, onGCD) end
+    if not plain then return SecretCooldown(button, entry, start, duration, onGCD, running) end
+    if button.cooldown.SetHideCountdownNumbers then button.cooldown:SetHideCountdownNumbers(true) end
     local real = active and duration > GLOBAL_COOLDOWN
     if not real and Lockout(button, entry) then return end
     if active then
@@ -155,7 +154,6 @@ function ns.UpdateCooldown(button)
         if duration > GLOBAL_COOLDOWN and button.timer then
             ticking[button] = start + duration
             button.timer:SetText(ns.CooldownText(math.max(0, start + duration - GetTime())))
-            button.icon:SetDesaturated(true)
         else
             StopTimer(button)
         end
@@ -166,9 +164,60 @@ function ns.UpdateCooldown(button)
     end
 end
 
+-- Ce que montrent les boutons du jeu (Blizzard_ActionBar, ActionButton.lua) : le clignotement
+-- rouge tant que l'attaque automatique ou un tir répété est en marche, et le contour allumé
+-- sur le sort en cours ou en attente du prochain coup.
+local ATTACK = 6603
+local FLASH_TIME = ATTACK_BUTTON_FLASH_TIME or 0.4
+local flashing = {}
+local attacking
+
+local function IsAttack(entry)
+    if entry.kind == "macrotext" then return entry.id == "/startattack" end
+    if entry.kind ~= "spell" then return false end
+    return entry.id == ATTACK or (C_Spell and C_Spell.IsAutoAttackSpell and C_Spell.IsAutoAttackSpell(entry.id)) or false
+end
+
+local function IsCurrent(entry)
+    if IsAttack(entry) and attacking ~= nil then return attacking end
+    local id = entry.kind == "spell" and entry.id or IsAttack(entry) and ATTACK
+    local current = C_Spell and C_Spell.IsCurrentSpell or IsCurrentSpell
+    return id and current and current(id) and true or false
+end
+
+local function IsRepeating(entry)
+    local repeating = C_Spell and C_Spell.IsAutoRepeatSpell
+    return entry.kind == "spell" and repeating and repeating(entry.id) and true or false
+end
+
+local function ShowActive(button, checked, flash)
+    if not button.flash then return end
+    button.checked:SetShown(checked)
+    if flash then
+        if not flashing[button] then flashing[button] = true; button.flash:Show() end
+    elseif flashing[button] then
+        flashing[button] = nil
+        button.flash:Hide()
+    end
+end
+
+local flasher = CreateFrame("Frame")
+local sinceFlash, lit = 0, true
+flasher:SetScript("OnUpdate", function(_, elapsed)
+    sinceFlash = sinceFlash + elapsed
+    if sinceFlash < FLASH_TIME then return end
+    sinceFlash = 0
+    lit = not lit
+    for button in pairs(flashing) do button.flash:SetShown(lit) end
+end)
+
 function ns.UpdateState(button)
     local entry = button:GetEntry()
-    if not entry then return end
+    if not entry then
+        ShowActive(button, false, false)
+        if button.range then button.range:Hide() end
+        return
+    end
     local usable, noPower, inRange = true, false, nil
     if entry.kind == "spell" then
         usable, noPower = ns.SpellUsable(entry.id)
@@ -176,15 +225,20 @@ function ns.UpdateState(button)
     elseif entry.kind == "item" then
         usable = (ns.ItemCount(entry.id) or 0) > 0
     end
-    if inRange == false then
-        button.icon:SetVertexColor(0.95, 0.3, 0.3)
-    elseif noPower then
-        button.icon:SetVertexColor(0.4, 0.5, 1)
-    elseif usable == false then
-        button.icon:SetVertexColor(0.45, 0.45, 0.45)
-    else
+    if usable ~= false then
         button.icon:SetVertexColor(1, 1, 1)
+    elseif noPower then
+        button.icon:SetVertexColor(0.5, 0.5, 1)
+    else
+        button.icon:SetVertexColor(0.4, 0.4, 0.4)
     end
+    -- La portée est le point du jeu, rouge hors de portée : l'icône garde la couleur de la rage.
+    if button.range then
+        button.range:SetShown(inRange ~= nil)
+        if inRange == false then button.range:SetTextColor(1, 0.1, 0.1) else button.range:SetTextColor(0.6, 0.6, 0.6) end
+    end
+    local current, repeating = IsCurrent(entry), IsRepeating(entry)
+    ShowActive(button, current or repeating, repeating or (current and IsAttack(entry)))
 end
 
 function ns.RefreshButton(button)
@@ -254,6 +308,12 @@ function ns.CreateActionButton(name, parent, size, getEntry, setEntry)
     button.count = ns.Label(button, "NumberFontNormal")
     button.count:SetPoint("BOTTOMRIGHT", -8, 8)
 
+    -- Le contour du sort en cours, dans la marge du disque sombre, et le rouge de l'attaque.
+    button.checked = ns.Disc(button, "BORDER", 1, 0.82, 0.2, 0.95, 3)
+    button.checked:Hide()
+    button.flash = ns.Disc(button, "OVERLAY", 1, 0.1, 0.1, 0.45, 0)
+    button.flash:Hide()
+
     button.cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
     button.cooldown:SetAllPoints(button.icon)
     if round and button.cooldown.SetSwipeTexture then button.cooldown:SetSwipeTexture(ns.CIRCLE) end
@@ -268,6 +328,10 @@ function ns.CreateActionButton(name, parent, size, getEntry, setEntry)
     button.timer:SetPoint("CENTER")
     button.timer:SetTextColor(1, 1, 1)
     button.timer:SetShadowOffset(1, -1)
+    button.range = over:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    button.range:SetPoint("TOP", 0, -2)
+    button.range:SetText(RANGE_INDICATOR or "●")
+    button.range:Hide()
 
     button.editGlow = ns.Disc(button, "OVERLAY", 1, 0.8, 0.2, 0.28, 0)
     button.editGlow:Hide()
@@ -303,6 +367,9 @@ function ns.CreateActionButton(name, parent, size, getEntry, setEntry)
 end
 
 if ns.On then
+    -- « COMBAT » veut dire ici l'attaque automatique, pas le combat lui-même (PLAYER_REGEN_*).
+    ns.On("PLAYER_ENTER_COMBAT", function() attacking = true end)
+    ns.On("PLAYER_LEAVE_COMBAT", function() attacking = false end)
     ns.On("PLAYER_LOGIN", function()
         if GetCVar and SetCVar and GetCVar("countdownForCooldowns") == "0" then pcall(SetCVar, "countdownForCooldowns", "1") end
     end)
