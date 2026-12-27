@@ -94,7 +94,7 @@ end
 function ns.SpellCooldown(id)
     if C_Spell and C_Spell.GetSpellCooldown then
         local info = C_Spell.GetSpellCooldown(id)
-        if type(info) == "table" then return info.startTime, info.duration, info.isEnabled, info.isOnGCD end
+        if type(info) == "table" then return info.startTime, info.duration, info.isEnabled, info.isOnGCD, info.isActive end
         return info
     end
     if GetSpellCooldown then return GetSpellCooldown(id) end
