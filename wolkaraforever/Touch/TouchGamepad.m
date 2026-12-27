@@ -379,30 +379,31 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
 - (void)releaseTransientInput:(NSString *)reason;
 @end
 // The floating arrangement's own geometry, in fractions of the overlay. Each thumb owns a
-// half of the screen; the Jump button is drawn over them and wins every touch on it, and the
-// corner beyond the camera stick is a jump too. Nothing here knows
+// half of the screen, and the corner beyond the camera stick is the jump. Nothing here knows
 // about any add-on: areas reserved for the game or for someone's installed buttons come from
 // the saved layout, so an add-on can never define this interface.
 static const CGFloat AKFloatIdleAlpha = 0.02;
 static const CGFloat AKFloatJumpRadius = 0.16;
-// The Jump button's diameter before the size slider, and how far outside it a thumb still hits it.
-static const CGFloat AKFloatJumpSize = 84, AKFloatJumpSlop = 12;
 static const CGFloat AKFloatLeftMinX = 0.10, AKFloatLeftMaxX = 0.42;
 static const CGFloat AKFloatLeftMinY = 0.42, AKFloatLeftLowY = 0.86;
 static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRightMaxY = 0.92;
+// The Jump button that replaces the camera stick: the stick's own diameter before the size
+// slider, and how far outside it a thumb still hits it.
+static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
 @implementation AKGamepadOverlay {
     NSDictionary<NSString *,UIView *> *_items;
     NSDictionary<NSString *,AKGamepadButton *> *_slots;
     AKGamepadButton *_jumpButton;
-    // The floating arrangement's own Jump. The camera ring fades out and follows the thumb, and A
-    // is part of that ring, so this button stands apart from it: it stays put, stays visible, and
-    // can be pressed while both sticks are held. It is A's slot, so it sends what A sends.
+    // Jump in place of the camera stick, one button for the fixed and the floating arrangement.
+    // It is not part of the camera ring, which is not there then: it stays put, stays visible and
+    // can be pressed while the movement stick is held. It is A's slot, so it sends what A sends.
     AKGamepadButton *_jumpPad;
     NSMutableDictionary<NSString *,NSValue *> *_dragOrigins;
     UIView *_settings;
     UIButton *_editDone, *_editReset;
     UILabel *_hint;
-    UISwitch *_editSwitch, *_hapticsSwitch, *_overlaySwitch, *_swapShouldersSwitch, *_sticksOnlySwitch;
+    UISwitch *_editSwitch, *_hapticsSwitch, *_overlaySwitch, *_swapShouldersSwitch, *_sticksOnlySwitch, *_jumpOnlySwitch;
+    UIView *_jumpOnlyRow;
     UISwitch *_floatingSwitch, *_simpleSwitch, *_stickButtonsSwitch;
     UIButton *_addZoneButton, *_clearZoneButton;
     // The ability zones on screen, in the order the layout lists them.
@@ -472,7 +473,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         _jumpPad.slot = GCInputButtonA; _jumpPad.element = _jumpButton.element;
         [_jumpPad setTitle:AKHostLocalized(@"touch.gamepad.jump") forState:UIControlStateNormal];
         _jumpPad.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
-        _jumpPad.layer.cornerRadius = AKFloatJumpSize / 2;
+        _jumpPad.layer.cornerRadius = AKJumpPadSize / 2;
         _jumpPad.accessibilityLabel = AKHostLocalized(@"touch.gamepad.jump");
         [self addSubview:_jumpPad];
         _items = @{@"jump":_jumpPad,@"left":left,@"right":right,@"LB":slots[GCInputLeftShoulder],@"LT":slots[GCInputLeftTrigger],
@@ -802,7 +803,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     NSArray<UIView *> *placed = _items.allValues;
     for (AKGamepadButton *button in _buttons.allValues) {
         BOOL jump = [button.slot isEqualToString:GCInputButtonA];
-        if (sticksOnly) button.hidden = !jump || [self floatingActive]; // floating has its own Jump
+        if (sticksOnly) button.hidden = !jump;
         else if (![placed containsObject:button]) button.hidden = NO;
         if (jump) [button setTitle:sticksOnly ? AKHostLocalized(@"touch.gamepad.jump") : @"A" forState:UIControlStateNormal];
     }
@@ -826,13 +827,15 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         zone.enabled = !self.configuring || _editing;
     }
     _leftStick.enabled = _rightStick.enabled = !self.configuring;
+    BOOL jumpOnly = [self jumpReplacesCameraStick];
+    if (jumpOnly && _rightStick.held) [_rightStick cancelTrackingWithEvent:nil];
+    // The Jump button stands in for the whole camera ring, in the editor too, where it is moved.
+    if (jumpOnly) _items[@"right"].hidden = YES; else _jumpPad.hidden = YES;
+    _jumpPad.enabled = !self.configuring || _editing;
+    if (_jumpPad.hidden) [_jumpPad releaseInput];
     _editDone.hidden = _editReset.hidden = _hint.hidden = !_editing;
     _editGrid.hidden = _editAxes.hidden = !_editing;
     BOOL floating = [self floatingActive];
-    // The editor shows the Jump button too, so it can be put where the thumb wants it.
-    _jumpPad.hidden = !(floating || (_editing && [self floatingChosen]));
-    _jumpPad.enabled = !self.configuring || _editing;
-    if (_jumpPad.hidden) [_jumpPad releaseInput];
     // Leaving the floating arrangement - the switch, the settings, a mode change - lets go of
     // every stick, so nothing stays held and no auto-run keeps going.
     if (!floating && (_leftStick.floating || _rightStick.floating)) [self reset];
@@ -849,10 +852,15 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
 // so AKInterfaceModeIsMobile() is the only thing that decides it: a hand-edited or saved
 // preference cannot turn it on in Standard.
 - (BOOL)floatingActive {
-    return [self floatingChosen] && _controlsVisible && !self.configuring;
+    return AKInterfaceModeIsMobile() && _preferences.floatingSticks && _preferences.sticksOnly &&
+        _controlsVisible && !self.configuring;
 }
-- (BOOL)floatingChosen {
-    return AKInterfaceModeIsMobile() && _preferences.floatingSticks && _preferences.sticksOnly;
+// Jump in place of the camera stick: sticks only, a mobile interface, the player asked, and not
+// behind the settings panel. The layout editor shows it, so it can be moved. The
+// camera is then the game's own direct-touch drag, which a touch nothing here claims reaches.
+- (BOOL)jumpReplacesCameraStick {
+    return AKInterfaceModeIsMobile() && _preferences.sticksOnly && _preferences.jumpReplacesCameraStick &&
+        (!self.configuring || _editing);
 }
 - (void)showAutoRun:(NSInteger)stage {
     UIView *ring = _items[@"left"];
@@ -900,8 +908,13 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     [stick cancelTrackingWithEvent:nil];
     return NO;
 }
-// A press on the Jump button is the jump, whatever it lies over and whatever the sticks are doing;
-// a press in a thumb's half is that stick's; the corner beyond the camera stick is the jump too;
+// A press on the Jump button is the jump, whatever it lies over and whatever the stick is doing.
+- (AKGamepadButton *)jumpPadAt:(CGPoint)point slop:(CGFloat)slop {
+    if (_jumpPad.hidden || !_jumpPad.enabled) return nil;
+    CGFloat distance = hypot(point.x - _jumpPad.center.x, point.y - _jumpPad.center.y);
+    return distance <= _jumpPad.frame.size.width / 2 + slop ? _jumpPad : nil;
+}
+// A press in a thumb's half is that stick's; the corner beyond the camera stick is the jump;
 // everywhere else - including any area the player reserved - is not ours, so the touch goes on
 // to whatever is underneath. Nothing here forwards a touch by hand: returning nil is the app's
 // own hit-testing doing it.
@@ -910,9 +923,8 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     if (size.width <= 0 || size.height <= 0) return nil;
     CGFloat h = size.height;
     CGFloat fx = point.x / size.width, fy = point.y / h;
-    CGFloat fromJump = hypot(point.x - _jumpPad.center.x, point.y - _jumpPad.center.y);
-    CGFloat jumpRadius = _jumpPad.frame.size.width / 2;
-    if (fromJump <= jumpRadius) return _jumpPad;
+    AKGamepadButton *pad = [self jumpPadAt:point slop:0];
+    if (pad) return pad;
     // The areas the player reserved come next and win over the rest: a touch there belongs to the
     // game, or to whatever was installed in it.
     for (NSDictionary<NSString *, NSNumber *> *area in _preferences.keepFree) {
@@ -926,11 +938,16 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         if (zone.hidden) continue;
         if (CGRectContainsPoint(zone.frame, point)) return zone;
     }
+    pad = [self jumpPadAt:point slop:AKJumpPadSlop];
+    if (pad) return pad;
     CGFloat corner = hypot(size.width - point.x, h - point.y);
-    if (fromJump <= jumpRadius + AKFloatJumpSlop || corner <= AKFloatJumpRadius * h) return _jumpPad;
+    if (corner <= AKFloatJumpRadius * h && _jumpPad.hidden) {
+        AKGamepadButton *jump = _jumpButton;
+        return jump.enabled ? jump : nil;
+    }
     if (fx <= AKFloatLeftMaxX && (fy >= AKFloatLeftLowY || (fx >= AKFloatLeftMinX && fy >= AKFloatLeftMinY)))
         return [self stickHeld:_leftStick event:event] ? _sink : _leftStick;
-    if (fx >= AKFloatRightMinX && fy >= AKFloatRightMinY && fy <= AKFloatRightMaxY)
+    if (fx >= AKFloatRightMinX && fy >= AKFloatRightMinY && fy <= AKFloatRightMaxY && ![self jumpReplacesCameraStick])
         return [self stickHeld:_rightStick event:event] ? _sink : _rightStick;
     return nil;
 }
@@ -943,6 +960,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
 static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachAngle = M_PI / 3;
 - (AKGamepadButton *)jumpAround:(CGPoint)point event:(UIEvent *)event {
     if (!AKInterfaceModeIsMobile() || !_preferences.sticksOnly || self.configuring) return nil;
+    if ([self jumpReplacesCameraStick]) return [self jumpPadAt:point slop:AKJumpPadSlop];
     AKGamepadButton *jump = _jumpButton;
     UIView *ring = _items[@"right"];
     if (!jump || jump.hidden || !jump.enabled || !ring || ring.hidden) return nil;
@@ -996,9 +1014,13 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         [self place:@"left" frame:CGRectMake(left,bottom-side,side,side) baseSize:CGSizeMake(216,216) safe:safe];
     if (!(floating && _rightStick.held))
         [self place:@"right" frame:CGRectMake(right-side,bottom-side,side,side) baseSize:CGSizeMake(216,216) safe:safe];
-    CGFloat jumpSide = MAX(44,AKFloatJumpSize*_preferences.frontScale);
-    [self place:@"jump" frame:CGRectMake(right-jumpSide,bottom-jumpSide,jumpSide,jumpSide)
-        baseSize:CGSizeMake(AKFloatJumpSize,AKFloatJumpSize) safe:safe];
+    // Where the camera stick would be, until it is moved to a place of its own.
+    if ([self jumpReplacesCameraStick]) {
+        UIView *ring = _items[@"right"];
+        CGFloat jumpSide = MAX(44,AKJumpPadSize*ring.transform.d);
+        [self place:@"jump" frame:CGRectMake(ring.center.x-jumpSide/2,ring.center.y-jumpSide/2,jumpSide,jumpSide)
+            baseSize:CGSizeMake(AKJumpPadSize,AKJumpPadSize) safe:safe];
+    }
     _leftStick.frame = _rightStick.frame = CGRectMake(56,56,104,104);
     NSArray *leftNames = @[@"dpad.up",@"dpad.right",@"dpad.down",@"dpad.left"];
     NSArray *rightNames = @[GCInputButtonY,GCInputButtonB,GCInputButtonA,GCInputButtonX];
@@ -1204,6 +1226,16 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         sticksRow.axis = UILayoutConstraintAxisHorizontal; sticksRow.alignment = UIStackViewAlignmentCenter;
         [self fitSettingsRow:sticksRow];
         [options addArrangedSubview:sticksRow];
+        // Only meaningful with sticks only, so the row is shown only then.
+        _jumpOnlySwitch = [UISwitch new]; _jumpOnlySwitch.on = _preferences.jumpReplacesCameraStick;
+        _jumpOnlySwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.jumpReplacesCameraStick");
+        _jumpOnlySwitch.accessibilityIdentifier = @"wolkaraforever.controls.jumpReplacesCameraStick";
+        [_jumpOnlySwitch addTarget:self action:@selector(jumpOnlyChanged:) forControlEvents:UIControlEventValueChanged];
+        UIStackView *jumpRow = [[UIStackView alloc] initWithArrangedSubviews:@[[self label:AKHostLocalized(@"touch.settings.jumpReplacesCameraStick")],_jumpOnlySwitch]];
+        jumpRow.axis = UILayoutConstraintAxisHorizontal; jumpRow.alignment = UIStackViewAlignmentCenter;
+        [self fitSettingsRow:jumpRow];
+        [options addArrangedSubview:jumpRow];
+        _jumpOnlyRow = jumpRow; jumpRow.hidden = !_preferences.sticksOnly;
         // The floating arrangement belongs to the same interface, so its switch is here too.
         _floatingSwitch = [UISwitch new]; _floatingSwitch.on = _preferences.floatingSticks;
         _floatingSwitch.accessibilityLabel = AKHostLocalized(@"touch.settings.floatingSticks");
@@ -1334,6 +1366,12 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 }
 - (void)sticksOnlyChanged:(UISwitch *)sender {
     [self reset]; _preferences.sticksOnly = sender.on; [_preferences save];
+    _jumpOnlyRow.hidden = !sender.on;
+    [self updateAppearance];
+}
+- (void)jumpOnlyChanged:(UISwitch *)sender {
+    [self reset]; _preferences.jumpReplacesCameraStick = sender.on; [_preferences save];
+    AKGamepadLog(@"touch gamepad: jump instead of camera stick %@", sender.on ? @"on" : @"off");
     [self updateAppearance];
 }
 - (void)floatingChanged:(UISwitch *)sender {
@@ -1351,7 +1389,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 - (void)beginEditing:(UISwitch *)sender {
     if (!sender.on) return;
     [self reset]; _editing = YES; [_settings removeFromSuperview]; _settings = nil;
-    _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _sticksOnlySwitch = nil; _floatingSwitch = nil; _settingsColumns = nil;
+    _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _sticksOnlySwitch = nil; _jumpOnlySwitch = nil; _jumpOnlyRow = nil; _floatingSwitch = nil; _settingsColumns = nil;
     _simpleSwitch = nil; _stickButtonsSwitch = nil; _addZoneButton = nil; _clearZoneButton = nil;
     [self updateAppearance]; if (self.configurationChanged) self.configurationChanged();
     // The zones' own menus (which button each sends) belong to the editor.
@@ -1364,6 +1402,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     _hapticsSwitch.on = _preferences.hapticsEnabled; _swapShouldersSwitch.on = !_preferences.swapShoulders;
     _overlaySwitch.on = _preferences.performanceOverlayEnabled;
     _sticksOnlySwitch.on = _preferences.sticksOnly; _floatingSwitch.on = _preferences.floatingSticks;
+    _jumpOnlySwitch.on = _preferences.jumpReplacesCameraStick; _jumpOnlyRow.hidden = !_preferences.sticksOnly;
     _simpleSwitch.on = _preferences.mode == AKGamepadLayoutModeSimple;
     _stickButtonsSwitch.on = _preferences.stickButtonsEnabled;
     [self syncAbilityZones]; [self updateSettingsZoneCount];
@@ -1371,7 +1410,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 }
 - (void)finishConfiguration {
     [self reset]; [_preferences save]; _editing = NO; [_dragOrigins removeAllObjects];
-    [_settings removeFromSuperview]; _settings = nil; _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _sticksOnlySwitch = nil; _floatingSwitch = nil; _settingsColumns = nil;
+    [_settings removeFromSuperview]; _settings = nil; _sliders = nil; _values = nil; _editSwitch = nil; _hapticsSwitch = nil; _overlaySwitch = nil; _swapShouldersSwitch = nil; _sticksOnlySwitch = nil; _jumpOnlySwitch = nil; _jumpOnlyRow = nil; _floatingSwitch = nil; _settingsColumns = nil;
     _simpleSwitch = nil; _stickButtonsSwitch = nil; _addZoneButton = nil; _clearZoneButton = nil;
     [self syncAbilityZones];
     [self updateAppearance]; if (self.configurationChanged) self.configurationChanged();

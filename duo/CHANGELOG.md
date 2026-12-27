@@ -11,13 +11,12 @@ correctness.
 
 ## 2026-12-27
 
-### Added
+### Changed
 
-- **A Jump button with floating sticks** (this branch only). The jump was part of the camera ring, which
-  is invisible until a thumb is on it. With **Sticks and jump only** and **Floating sticks** on it is
-  now a round button of its own: always drawn, never moved by the camera stick, pressable while both
-  sticks are held, ahead of anything it lies over. Drag it in **Edit layout**; **Sticks and face
-  button size** scales it. The bottom-right corner still jumps too. Not yet tried on the device.
+- **Jump instead of camera stick works with floating sticks** (this branch only). The switch was
+  removed on 2026-12-26 and is back. With floating sticks its jump used to be an invisible corner;
+  now the same round **Jump** button is always on screen in both arrangements, also while the
+  movement stick is held, and it can be moved in **Edit layout**. Not yet tried on the device.
 
 ## 2026-12-26
 
@@ -26,11 +25,6 @@ correctness.
 - **Add-On Manager, Bundled tab: tapping the WolkaraRoue row closed the app.** Only the small
   **Install** button at the right worked; a tap beside it crashed. The rest of the row now does
   nothing. Not yet tried on the device.
-
-### Removed
-
-- **Jump instead of camera stick** (this branch only, added 2026-11-26), at the owner's request. With
-  **Sticks and jump only** on, the camera stick is back.
 
 ## 2026-12-25
 
