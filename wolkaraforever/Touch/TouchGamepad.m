@@ -387,8 +387,8 @@ static const CGFloat AKFloatJumpRadius = 0.16;
 static const CGFloat AKFloatLeftMinX = 0.10, AKFloatLeftMaxX = 0.42;
 static const CGFloat AKFloatLeftMinY = 0.42, AKFloatLeftLowY = 0.86;
 static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRightMaxY = 0.92;
-// The Jump button that replaces the camera stick: the stick's own diameter before the size
-// slider, and how far outside it a thumb still hits it.
+// The Jump button that replaces the camera stick: its diameter at 100 % of its own size
+// slider (the stick's 104 points), and how far outside it a thumb still hits it.
 static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
 @implementation AKGamepadOverlay {
     NSDictionary<NSString *,UIView *> *_items;
@@ -472,7 +472,8 @@ static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
         _jumpPad = [AKGamepadButton new];
         _jumpPad.slot = GCInputButtonA; _jumpPad.element = _jumpButton.element;
         [_jumpPad setTitle:AKHostLocalized(@"touch.gamepad.jump") forState:UIControlStateNormal];
-        _jumpPad.titleLabel.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+        _jumpPad.titleLabel.font = [UIFont systemFontOfSize:22 weight:UIFontWeightSemibold]; // drawn at its size, about 13
+        _jumpPad.titleLabel.adjustsFontSizeToFitWidth = YES;
         _jumpPad.layer.cornerRadius = AKJumpPadSize / 2;
         _jumpPad.accessibilityLabel = AKHostLocalized(@"touch.gamepad.jump");
         [self addSubview:_jumpPad];
@@ -1017,7 +1018,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     // Where the camera stick would be, until it is moved to a place of its own.
     if ([self jumpReplacesCameraStick]) {
         UIView *ring = _items[@"right"];
-        CGFloat jumpSide = MAX(44,AKJumpPadSize*ring.transform.d);
+        CGFloat jumpSide = MAX(44,AKJumpPadSize*_preferences.jumpScale);
         [self place:@"jump" frame:CGRectMake(ring.center.x-jumpSide/2,ring.center.y-jumpSide/2,jumpSide,jumpSide)
             baseSize:CGSizeMake(AKJumpPadSize,AKJumpPadSize) safe:safe];
     }
@@ -1203,18 +1204,19 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     NSMutableArray *sliders = [NSMutableArray new], *values = [NSMutableArray new];
     NSArray *names = @[AKHostLocalized(@"touch.settings.transparency"), AKHostLocalized(@"touch.settings.shoulderSize"),
                        AKHostLocalized(@"touch.settings.stickSize"), AKHostLocalized(@"touch.settings.moveSensitivity"),
-                       AKHostLocalized(@"touch.settings.cameraSensitivity")];
+                       AKHostLocalized(@"touch.settings.cameraSensitivity"),
+                       AKHostLocalized(@"touch.settings.jumpSize")];
     CGFloat initial[] = {1-_preferences.opacity,_preferences.rearScale,_preferences.frontScale,
-                         _preferences.moveSensitivity,_preferences.cameraSensitivity};
-    CGFloat min[] = {0,0.8,0.65,0.3,0.3}, max[] = {0.95,1.5,1.4,1,1};
-    for (NSUInteger i=0; i<5; i++) {
+                         _preferences.moveSensitivity,_preferences.cameraSensitivity,_preferences.jumpScale};
+    CGFloat min[] = {0,0.8,0.65,0.3,0.3,0.45}, max[] = {0.95,1.5,1.4,1,1,1.3};
+    for (NSUInteger i=0; i<6; i++) {
         UILabel *value = [self label:@""]; [values addObject:value]; [sizes addArrangedSubview:value];
         UISlider *slider = [UISlider new]; slider.tag = i; slider.minimumValue = min[i]; slider.maximumValue = max[i]; slider.value = initial[i];
-        slider.accessibilityLabel = names[i]; slider.accessibilityIdentifier = [@"wolkaraforever.controls." stringByAppendingString:@[@"transparency",@"rearScale",@"frontScale",@"moveSensitivity",@"cameraSensitivity"][i]];
+        slider.accessibilityLabel = names[i]; slider.accessibilityIdentifier = [@"wolkaraforever.controls." stringByAppendingString:@[@"transparency",@"rearScale",@"frontScale",@"moveSensitivity",@"cameraSensitivity",@"jumpScale"][i]];
         [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
         [sliders addObject:slider]; [sizes addArrangedSubview:slider];
     }
-    _sliders = sliders; _values = values; [self updateValues];
+    _sliders = sliders; _values = values; [self updateValues]; [self updateJumpSizeRow];
     // A switch for an arrangement Standard does not use would be a control that does
     // nothing, so it exists only where sticks-only does.
     if (AKInterfaceModeIsMobile()) {
@@ -1350,7 +1352,13 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         _values[3].text = AKHostLocalizedFormat(@"touch.settings.moveSensitivity.value", _preferences.moveSensitivity*100);
         _values[4].text = AKHostLocalizedFormat(@"touch.settings.cameraSensitivity.value", _preferences.cameraSensitivity*100);
     }
+    if (_values.count > 5) _values[5].text = AKHostLocalizedFormat(@"touch.settings.jumpSize.value", _preferences.jumpScale*100);
     for (NSUInteger i=0; i<_sliders.count; i++) _sliders[i].accessibilityValue = _values[i].text;
+}
+// The Jump button's size matters only where that button is drawn.
+- (void)updateJumpSizeRow {
+    if (_sliders.count > 5)
+        _sliders[5].hidden = _values[5].hidden = !(_preferences.sticksOnly && _preferences.jumpReplacesCameraStick && AKInterfaceModeIsMobile());
 }
 - (void)sliderChanged:(UISlider *)slider {
     if (slider.tag == 0) _preferences.opacity = 1-slider.value;
@@ -1358,6 +1366,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     else if (slider.tag == 2) _preferences.frontScale = slider.value;
     else if (slider.tag == 3) _preferences.moveSensitivity = slider.value;
     else if (slider.tag == 4) _preferences.cameraSensitivity = slider.value;
+    else if (slider.tag == 5) _preferences.jumpScale = slider.value;
     [_preferences save]; [self updateValues]; [self updateAppearance];
 }
 - (void)swapShouldersChanged:(UISwitch *)sender {
@@ -1366,11 +1375,12 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 }
 - (void)sticksOnlyChanged:(UISwitch *)sender {
     [self reset]; _preferences.sticksOnly = sender.on; [_preferences save];
-    _jumpOnlyRow.hidden = !sender.on;
+    _jumpOnlyRow.hidden = !sender.on; [self updateJumpSizeRow];
     [self updateAppearance];
 }
 - (void)jumpOnlyChanged:(UISwitch *)sender {
     [self reset]; _preferences.jumpReplacesCameraStick = sender.on; [_preferences save];
+    [self updateJumpSizeRow];
     AKGamepadLog(@"touch gamepad: jump instead of camera stick %@", sender.on ? @"on" : @"off");
     [self updateAppearance];
 }
@@ -1399,6 +1409,8 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [self reset]; [_preferences reset];
     _sliders[0].value = 1-_preferences.opacity; _sliders[1].value = _preferences.rearScale; _sliders[2].value = _preferences.frontScale;
     if (_sliders.count > 4) { _sliders[3].value = _preferences.moveSensitivity; _sliders[4].value = _preferences.cameraSensitivity; }
+    if (_sliders.count > 5) _sliders[5].value = _preferences.jumpScale;
+    [self updateJumpSizeRow];
     _hapticsSwitch.on = _preferences.hapticsEnabled; _swapShouldersSwitch.on = !_preferences.swapShoulders;
     _overlaySwitch.on = _preferences.performanceOverlayEnabled;
     _sticksOnlySwitch.on = _preferences.sticksOnly; _floatingSwitch.on = _preferences.floatingSticks;

@@ -485,6 +485,8 @@
 "touch.settings.moveSensitivity.value" = "Sensibilité du stick de déplacement · %.0f%%";
 "touch.settings.cameraSensitivity" = "Sensibilité du stick de caméra";
 "touch.settings.cameraSensitivity.value" = "Sensibilité du stick de caméra · %.0f%%";
+"touch.settings.jumpSize" = "Taille du bouton Saut";
+"touch.settings.jumpSize.value" = "Taille du bouton Saut · %.0f%%";
 "touch.settings.outerTriggers" = "Gâchettes à l’extérieur";
 "touch.settings.outerTriggers.simple" = "La disposition simple n’a pas de gâchettes à déplacer.";
 "touch.settings.sticksOnly" = "Sticks et saut seulement (masquer les autres boutons)";

@@ -383,7 +383,7 @@ covers how to use them; the list here is what each one is.
 | **Shoulder button size**, **Sticks and face button size** | The size of the controls. |
 | **Movement stick sensitivity**, **Camera stick sensitivity** | How strongly each stick responds, 30-100 %. At 100 % a stick is unchanged; lower is finer movement or a calmer camera. |
 | **Sticks and jump only** | Hides every other button (phone layout). |
-| **Jump instead of camera stick** (this fork) | With **Sticks and jump only** on: the camera stick is not drawn, a round **Jump** button takes its place, and touches elsewhere on the right go to the game itself, where dragging turns the camera. The button is the same with floating sticks: always on screen, and **Edit layout** moves it. Shown only while **Sticks and jump only** is on. |
+| **Jump instead of camera stick** (this fork) | With **Sticks and jump only** on: the camera stick is not drawn, a round **Jump** button takes its place, and touches elsewhere on the right go to the game itself, where dragging turns the camera. The button is the same with floating sticks: always on screen; **Edit layout** moves it and **Jump button size** (45-130 %, 60 % at first) sizes it apart from the sticks. Shown only while **Sticks and jump only** is on. |
 | **Floating sticks** | Sticks that find your thumb, with jump in the corner (phone layout). |
 | **Triggers on the outside** | Which side the shoulder buttons sit on. Greyed in the simple layout. |
 | **Haptic feedback** | Controller vibration. |

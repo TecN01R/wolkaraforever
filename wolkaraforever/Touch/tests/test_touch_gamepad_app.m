@@ -285,7 +285,7 @@ static void TestPreferences(void) {
     // dictionary, and a newer version's unknown key does not erase it.
     layout.opacity=.55; layout.rearScale=1.4; layout.frontScale=.7; layout.hapticsEnabled=NO;
     layout.swapShoulders=NO; layout.performanceOverlayEnabled=YES; layout.sticksOnly=NO;
-    layout.floatingSticks=YES; layout.jumpReplacesCameraStick=YES; [layout clearKeepFreeAreas];
+    layout.floatingSticks=YES; layout.jumpReplacesCameraStick=YES; layout.jumpScale=.9; [layout clearKeepFreeAreas];
     [layout addKeepFreeAreaWithX:0.1 y:0.2 width:0.3 height:0.4];
     [layout moveItem:@"menu" toFrame:CGRectMake(10,20,44,44) inBounds:bounds];
     [layout save];
@@ -293,7 +293,7 @@ static void TestPreferences(void) {
     assert(fabs(relaunched.opacity-.55)<.001 && fabs(relaunched.rearScale-1.4)<.001 &&
            fabs(relaunched.frontScale-.7)<.001 && !relaunched.hapticsEnabled && !relaunched.swapShoulders &&
            relaunched.performanceOverlayEnabled && !relaunched.sticksOnly && relaunched.floatingSticks &&
-           relaunched.jumpReplacesCameraStick);
+           relaunched.jumpReplacesCameraStick && fabs(relaunched.jumpScale-.9)<.001);
     assert(relaunched.keepFree.count==1 && fabs(relaunched.keepFree[0][@"w"].doubleValue-0.3)<.001);
     assert(CGRectEqualToRect([relaunched frameForItem:@"menu" defaultFrame:frame inBounds:bounds],
                              [layout frameForItem:@"menu" defaultFrame:frame inBounds:bounds]));
@@ -1429,6 +1429,12 @@ static void TestJumpReplacesCameraStick(UIView *host, AKPreviewGamepad *manager)
             assert([host hitTest:onJump withEvent:nil]==jump);
             [prefs clearKeepFreeAreas];
         }
+        // Its size is its own: the sticks' slider leaves it alone, and it starts smaller than a stick.
+        assert(fabs(jump.frame.size.width-104*prefs.jumpScale)<0.5);
+        CGFloat front=prefs.frontScale; prefs.frontScale=1.4;
+        [overlay setNeedsLayout]; [overlay layoutIfNeeded];
+        assert(fabs(jump.frame.size.width-104*prefs.jumpScale)<0.5);
+        prefs.frontScale=front; [overlay setNeedsLayout]; [overlay layoutIfNeeded];
         // Moved into the movement stick's half and pressed while that stick is held.
         CGRect home=jump.frame, moved=home;
         moved.origin=CGPointMake(b.size.width*0.25,b.size.height*0.45);

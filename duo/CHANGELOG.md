@@ -16,7 +16,9 @@ correctness.
 - **Jump instead of camera stick works with floating sticks** (this branch only). The switch was
   removed on 2026-12-26 and is back. With floating sticks its jump used to be an invisible corner;
   now the same round **Jump** button is always on screen in both arrangements, also while the
-  movement stick is held, and it can be moved in **Edit layout**. Not yet tried on the device.
+  movement stick is held, and it can be moved in **Edit layout**. On screen in the game on the Duo.
+- **Jump button size**, a slider of its own (this branch only). Jump no longer grows with the sticks,
+  and starts at about half its earlier size. Not yet tried on the device.
 
 ## 2026-12-26
 
