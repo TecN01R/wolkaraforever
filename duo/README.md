@@ -43,7 +43,7 @@ the iPhone Duo. Everything below serves one of them.
 - **iOS on Duo touch.** Direct touch follows the interface mode, so it also works with
   **iOS on Duo**. This was the fork's patch 0901; upstream adopted the same fix (89a72a4,
   2026-11-30), so the patch was removed in the 2026-12-04 sync.
-- **Jump instead of camera stick.** A touch-controls switch (with **Sticks and jump only**): the
+- **Hide right stick** (was **Jump instead of camera stick**). A touch-controls switch (with **Sticks and jump only**): the
   camera stick goes, the bottom right corner jumps, where WolkaraRoue draws its jump icon, and dragging
   elsewhere on the right turns the camera. *This version is not yet tried on the Duo.*
 - **Reset Positions.** Beside **Done editing** in the in-game layout editor: every control of the

@@ -13,8 +13,8 @@ correctness.
 
 ### Changed
 
-- **Jump instead of camera stick is back, without a button of its own** (this branch only). The switch
-  was removed on 2026-12-26. With it on there is no camera stick, and the bottom right corner jumps,
+- **Hide right stick** (this branch only): the **Jump instead of camera stick** switch, removed on
+  2026-12-26, is back under this name and without a button of its own. With it on there is no camera stick, and the bottom right corner jumps,
   where WolkaraRoue draws its jump icon, with fixed and with floating sticks. The app draws nothing
   there. Not yet tried on the device.
 
