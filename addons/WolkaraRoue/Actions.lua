@@ -235,7 +235,7 @@ function ns.UpdateState(button)
     -- La portée est le point du jeu, rouge hors de portée : l'icône garde la couleur de la rage.
     if button.range then
         button.range:SetShown(inRange ~= nil)
-        if inRange == false then button.range:SetTextColor(1, 0.1, 0.1) else button.range:SetTextColor(0.6, 0.6, 0.6) end
+        if inRange == false then button.range:SetVertexColor(1, 0.1, 0.1) else button.range:SetVertexColor(0.6, 0.6, 0.6) end
     end
     local current, repeating = IsCurrent(entry), IsRepeating(entry)
     ShowActive(button, current or repeating, repeating or (current and IsAttack(entry)))
@@ -328,9 +328,11 @@ function ns.CreateActionButton(name, parent, size, getEntry, setEntry)
     button.timer:SetPoint("CENTER")
     button.timer:SetTextColor(1, 1, 1)
     button.timer:SetShadowOffset(1, -1)
-    button.range = over:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    button.range:SetPoint("TOP", 0, -2)
-    button.range:SetText(RANGE_INDICATOR or "●")
+    -- Le point de portée est dessiné : la police des boutons n'a pas le caractère « ● » du jeu.
+    local dot = CreateFrame("Frame", nil, over)
+    dot:SetSize(8, 8)
+    dot:SetPoint("TOP", 0, -3)
+    button.range = ns.Disc(dot, "OVERLAY", 0.6, 0.6, 0.6, 1, 0)
     button.range:Hide()
 
     button.editGlow = ns.Disc(button, "OVERLAY", 1, 0.8, 0.2, 0.28, 0)

@@ -2,8 +2,8 @@
   "archive": "WolkaraRoue-1.0.4.zip",
   "files": {
     "WolkaraRoue/Actions.lua": {
-      "sha256": "e0a2251dceae605c8c4318ddf173a0614667c52341baa1e4eb1ec9fa14900447",
-      "size": 16390
+      "sha256": "c635c928d98e8a81f97a016810e2def46e94e9e682a77976d2435e3b7f28d234",
+      "size": 16497
     },
     "WolkaraRoue/Bags.lua": {
       "sha256": "581dffb7c3fa1e72fbfdd7102001f17c9079dafaa724d90f99311134ce710dbc",
@@ -146,6 +146,6 @@
   "interface": 16001,
   "name": "WolkaraRoue",
   "release": "1.0.4",
-  "sha256": "4bd6ebef83dd0b56e29675d11e19b23751058866b6bb2dc6da5b84b04255075f",
+  "sha256": "b10d5890a27d23754e38a7924c5b0023f2ae982ddcbb6db7f3942561e1e39342",
   "version": 1
 }

@@ -87,7 +87,7 @@ assert(button.cooldown.shown and not button.cooldown.hideNumbers and not button.
 
 -- The state: white, blue without enough rage, dark otherwise; the range is a dot of its own.
 local function Shown() return { SetShown = function(self, on) self.shown = on end, Show = function(self) self.shown = true end,
-    Hide = function(self) self.shown = false end, SetTextColor = function(self, ...) self.color = { ... } end } end
+    Hide = function(self) self.shown = false end, SetVertexColor = function(self, ...) self.color = { ... } end } end
 button.checked, button.flash, button.range = Shown(), Shown(), Shown()
 button.icon.SetVertexColor = function(self, r, g, b) self.tint = r .. " " .. g .. " " .. b end
 local entry = { kind = "spell", id = 78 }
