@@ -9,13 +9,6 @@ a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
-## 2026-12-28
-
-### Added
-
-- **The app can be held upright on an iPhone** (this branch only, patch 0909), so also on the closed
-  Duo's cover screen. The WolkaraRoue add-on is not arranged for it yet. Not yet tried on the device.
-
 ## 2026-12-27
 
 ### Changed

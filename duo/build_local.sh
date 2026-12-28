@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the .ipa of HEAD on Linux from the last one GitHub's Mac built, when only parts that can
 # be built here have changed since: the compatibility libraries (translation/, which is where the
-# touch controls go), the interface texts, the bundled add-on and how an iPhone may be held. About a minute, no Mac.
+# touch controls go), the interface texts and the bundled add-on. About a minute, no Mac.
 #
 # usage: duo/build_local.sh [base-commit]    (default: the commit builds/latest.ipa was built from)
 #   DUO_BUILDS     where builds are kept (default: ../builds next to this clone)
@@ -89,12 +89,7 @@ both = {n: files(t) for n, t in trees.items()}
 changed = sorted(f for f in both["base"] | both["head"]
                  if f not in both["base"] or f not in both["head"]
                  or not filecmp.cmp(trees["base"] / f, trees["head"] / f, shallow=False))
-# The one project setting that is only a value in Info.plist: how an iPhone may be held.
-def turns(path):
-    line = re.compile(r'^ *INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "([^"]*)"\n', re.M)
-    text = path.read_text("utf-8")
-    return line.findall(text), line.sub("", text)
-leaves, texts, addons, refused, positions = set(), [], [], [], None
+leaves, texts, addons, refused = set(), [], [], []
 for f in changed:
     p = f.split("/")
     if p[0] in ("tests", "docs"): continue                  # not in the app
@@ -103,7 +98,6 @@ for f in changed:
         leaves.add(p[1])
     elif re.fullmatch(r"launcher/App/[a-z]+\.lproj/Localizable\.strings", f): texts.append(f)
     elif re.fullmatch(r"launcher/Addons/[^/]+\.(zip|json)", f): addons.append(f)
-    elif f == "project.yml" and turns(trees["base"] / f)[1] == turns(trees["head"] / f)[1]: positions = turns(trees["head"] / f)[0]
     else: refused.append(f)
 if refused: stop("the Mac has to build this; changed outside what can be built here:\n  " + "\n  ".join(refused))
 
@@ -141,12 +135,6 @@ for f in addons:
     if not source.exists() or not target.exists(): stop(f"{f} was added or removed; the Mac has to build this")
     shutil.copyfile(source, target)
     print(f"  {f}")
-if positions:
-    info = app / "Info.plist"; values = plistlib.loads(info.read_bytes())
-    if len(positions) != 1 or [" ".join(values["UISupportedInterfaceOrientations~iphone"])] != turns(trees["base"] / "project.yml")[0]:
-        stop("Info.plist: the iPhone positions are not what the base's project says")
-    values["UISupportedInterfaceOrientations~iphone"] = positions[0].split()
-    info.write_bytes(plistlib.dumps(values, fmt=plistlib.FMT_BINARY)); print("  Info.plist: " + positions[0])
 # The base's seals no longer fit; whoever installs it signs the whole app again.
 P
 
