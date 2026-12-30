@@ -36,9 +36,9 @@ struct ArchiveTests {
         }
         // Personal branch: a file over the old 64 MiB limit extracts (it has no manifest of its
         // own, so only the extraction is checked).
-        let extracted = ["valid", "nested", "special-file", "oversized-file"]
-        let tocPath = ["valid": "Fixture/Fixture.toc", "nested": "Wrapper/Fixture/Fixture.toc", "special-file": "Fixture/Fixture.toc"]
-        for name in ["valid", "nested", "special-file", "traversal", "absolute", "double", "dot", "colon", "control", "case", "unicode", "symlink", "corrupt", "invalid", "file-directory", "oversized-file", "too-many", "lying-size"] {
+        let extracted = ["valid", "nested", "special-file", "oversized-file", "many-files"]
+        let tocPath = ["valid": "Fixture/Fixture.toc", "nested": "Wrapper/Fixture/Fixture.toc", "special-file": "Fixture/Fixture.toc", "many-files": "Fixture/Fixture.toc"]
+        for name in ["valid", "nested", "special-file", "traversal", "absolute", "double", "dot", "colon", "control", "case", "unicode", "symlink", "corrupt", "invalid", "file-directory", "oversized-file", "many-files", "huge-size", "lying-size"] {
             let output = work.appendingPathComponent(name)
             var error: NSError?
             let ok = TKAddonArchive.extract(archiveURL: root.appendingPathComponent(name + ".zip"), to: output, error: &error)
@@ -58,6 +58,9 @@ struct ArchiveTests {
         // The entry that says it is a FIFO is an ordinary file on disk.
         let special = try work.appendingPathComponent("special-file/Fixture/fifo").resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         check(special.isRegularFile == true && special.isSymbolicLink != true, "a FIFO entry lands as a regular file")
+        // Personal branch: more files than the old limit of 20,000 all land on disk.
+        let many = try FileManager.default.contentsOfDirectory(atPath: work.appendingPathComponent("many-files/Fixture").path)
+        check(many.count == 20_002, "many-files: every file is written, got \(many.count)")
         // A header that under-reports its size passes every declared-size check, so what has
         // to refuse it is the count of bytes that actually came out - and it must refuse it
         // before any of it is on disk.

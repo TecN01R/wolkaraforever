@@ -9,11 +9,20 @@ private func TooLargeForSpace(_ needed: UInt64, _ budget: UInt64) -> String {
 
 @objc(TKAddonArchive)
 final class TKAddonArchive: NSObject {
-    // Personal branch: no fixed size limits (they were 128 MiB compressed, 512 MiB expanded and
-    // 64 MiB a file). What an archive really expands to must fit in this device's free space
-    // with spaceReserve to spare, and no entry may expand past the size its header declares.
+    // Personal branch: no fixed limits (they were 128 MiB compressed, 512 MiB expanded, 64 MiB a
+    // file and 20,000 entries; a voice pack has more files than that). What an archive really
+    // takes on disk must fit in this device's free space with spaceReserve to spare, and no entry
+    // may expand past the size its header declares. Every entry is charged whole blocks, and at
+    // least one, so an archive of countless empty files runs into the same check.
     private static let spaceReserve: UInt64 = 1024 * 1024 * 1024
-    private static let entryLimit = 20_000
+    private static let blockSize: UInt64 = 4096
+
+    // What an entry of this size takes on disk. The size is the archive's own claim and can be
+    // any 64-bit number, so nothing here may overflow.
+    private static func onDisk(_ size: UInt64) -> UInt64 {
+        let blocks = max(1, size / blockSize + (size % blockSize == 0 ? 0 : 1))
+        return blocks.multipliedReportingOverflow(by: blockSize).overflow ? .max : blocks * blockSize
+    }
 
     // Bytes this extraction may write: the free space for important data where the staging
     // directory will be created, less the reserve (0 when that cannot be read).
@@ -58,7 +67,6 @@ final class TKAddonArchive: NSObject {
         var paths = Set<String>()
         var entries: [Entry] = []
         for entry in archive {
-            guard entries.count < entryLimit else { return failure("The ZIP archive has too many entries.", output) }
             // Nothing but a regular file or a directory is created. ZIPFoundation reports a
             // unix entry whose mode says symlink as `.symlink`, and any other mode it cannot
             // identify - a FIFO, a device node - as an ordinary `.file`, so what lands on
@@ -67,7 +75,8 @@ final class TKAddonArchive: NSObject {
             // the tree.
             guard entry.type == .file || entry.type == .directory else { return failure("The ZIP archive contains an unsafe entry.", output) }
             guard safePath(entry.path) else { return failure("The ZIP archive contains an unsafe entry.", output) }
-            expanded += entry.uncompressedSize
+            let (sum, overflow) = expanded.addingReportingOverflow(onDisk(entry.uncompressedSize))
+            expanded = overflow ? .max : sum
             guard paths.insert(entry.path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { return failure("The ZIP archive contains colliding paths.", output) }
             guard expanded <= budget else { return failure(TooLargeForSpace(expanded, budget), output) }
             entries.append(entry)

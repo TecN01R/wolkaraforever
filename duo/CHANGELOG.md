@@ -9,6 +9,16 @@ a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
+## 2026-12-29
+
+### Fixed
+
+- **"The ZIP archive has too many entries"** (this branch only). An add-on ZIP with more than 20,000
+  files was refused, which stopped the update of a large voice pack. There is no fixed number any
+  more: the files must fit in the free space, with 1 GB kept free, and each counts as at least one
+  4 KB block. **Backup Add-ons** keeps its own limit of 20,000 files for the whole add-on folder. Not
+  yet tried on the device.
+
 ## 2026-12-27
 
 ### Changed

@@ -57,7 +57,25 @@ path.write_bytes(data)
 archive('file-directory', [('Fixture/a', b'file'), ('Fixture/a/b', b'child')])
 
 archive('oversized-file', [('Fixture/large', b'0' * (64 * 1024 * 1024 + 1))])
-archive('too-many', [(f'Fixture/{i}', b'') for i in range(20_001)])
+archive('many-files', [('Fixture/Fixture.toc', toc)] + [(f'Fixture/{i}', b'') for i in range(20_001)])
+# A ZIP64 size of nearly 2^64 bytes, twice: refused for space, and never a sum that overflows.
+archive('huge-size', [('Fixture/a', b'a'), ('Fixture/b', b'b')], zipfile.ZIP_STORED)
+path = root / 'huge-size.zip'
+data = path.read_bytes()
+first = data.index(b'PK\x01\x02')
+end = data.index(b'PK\x05\x06')
+directory = b''
+at = first
+while at < end:
+    name = int.from_bytes(data[at + 28:at + 30], 'little')
+    record = bytearray(data[at:at + 46 + name])
+    record[24:28] = b'\xff' * 4                       # the size is in the ZIP64 extra field
+    record[30:32] = (12).to_bytes(2, 'little')
+    directory += bytes(record) + b'\x01\x00\x08\x00' + (2**64 - 4097).to_bytes(8, 'little')
+    at += 46 + name
+tail = bytearray(data[end:])
+tail[12:16] = len(directory).to_bytes(4, 'little')
+path.write_bytes(data[:first] + directory + bytes(tail))
 
 # An entry whose mode says FIFO. ZIPFoundation cannot see it as anything but an ordinary
 # file, so what must land on disk is a regular file with the entry's bytes in it - never a
