@@ -44,8 +44,9 @@ the iPhone Duo. Everything below serves one of them.
   **iOS on Duo**. This was the fork's patch 0901; upstream adopted the same fix (89a72a4,
   2026-11-30), so the patch was removed in the 2026-12-04 sync.
 - **Hide right stick** (was **Jump instead of camera stick**). A touch-controls switch (with **Sticks and jump only**): the
-  camera stick goes, the bottom right corner jumps, where WolkaraRoue draws its jump icon, and dragging
-  elsewhere on the right turns the camera. *This version is not yet tried on the Duo.*
+  camera stick goes, a round Jump button takes its place, and dragging elsewhere on the right turns
+  the camera. **Edit layout** moves the button and **Jump button size** sizes it. The bottom right corner,
+  where WolkaraRoue draws its jump icon, jumps too.
 - **Reset Positions.** Beside **Done editing** in the in-game layout editor: every control of the
   arrangement being edited goes back to its default place. *Confirmed on the Duo.*
 - **Reset WoW Settings on This Device.** A UI Manager button that empties the game's `Config.wtf` except

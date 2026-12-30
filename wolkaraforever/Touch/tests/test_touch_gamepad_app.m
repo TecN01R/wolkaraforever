@@ -290,7 +290,7 @@ static void TestPreferences(void) {
     // dictionary, and a newer version's unknown key does not erase it.
     layout.opacity=.55; layout.rearScale=1.4; layout.frontScale=.7; layout.hapticsEnabled=NO;
     layout.swapShoulders=NO; layout.performanceOverlayEnabled=YES; layout.sticksOnly=NO;
-    layout.floatingSticks=YES; layout.jumpReplacesCameraStick=YES; [layout clearKeepFreeAreas];
+    layout.floatingSticks=YES; layout.jumpReplacesCameraStick=YES; layout.jumpScale=.9; [layout clearKeepFreeAreas];
     [layout addKeepFreeAreaWithX:0.1 y:0.2 width:0.3 height:0.4];
     [layout moveItem:@"menu" toFrame:CGRectMake(10,20,44,44) inBounds:bounds];
     [layout save];
@@ -298,7 +298,7 @@ static void TestPreferences(void) {
     assert(fabs(relaunched.opacity-.55)<.001 && fabs(relaunched.rearScale-1.4)<.001 &&
            fabs(relaunched.frontScale-.7)<.001 && !relaunched.hapticsEnabled && !relaunched.swapShoulders &&
            relaunched.performanceOverlayEnabled && !relaunched.sticksOnly && relaunched.floatingSticks &&
-           relaunched.jumpReplacesCameraStick);
+           relaunched.jumpReplacesCameraStick && fabs(relaunched.jumpScale-.9)<.001);
     assert(relaunched.keepFree.count==1 && fabs(relaunched.keepFree[0][@"w"].doubleValue-0.3)<.001);
     assert(CGRectEqualToRect([relaunched frameForItem:@"menu" defaultFrame:frame inBounds:bounds],
                              [layout frameForItem:@"menu" defaultFrame:frame inBounds:bounds]));
@@ -1401,8 +1401,8 @@ static void TestTouchControllerTwo(UIView *host, AKPreviewGamepad *manager) {
     AKFixtureEndLog();
     puts("TOUCH_CONTROLLER_TWO_PASS: Simple hides the triggers and the D-pad and turning it off restores them, one tap is not a stick button while a double tap is and lets go by itself, a drag never becomes one, and an ability zone sends exactly one press and one release even when two of them share a button.");
 }
-// "Jump instead of camera stick": the camera ring is gone and the bottom right corner
-// jumps, in the fixed arrangement and in the floating one, with nothing drawn. The rest of the right side is the game's.
+// "Jump instead of camera stick": the camera ring is gone and one round Jump button is always on
+// screen, in the fixed arrangement and in the floating one. The rest of the right side is the game's.
 static void TestJumpReplacesCameraStick(UIView *host, AKPreviewGamepad *manager) {
     void (^set)(NSString *,BOOL)=^(NSString *name,BOOL on) {
         UISwitch *control=(id)Find(host,[@"wolkaraforever.controls." stringByAppendingString:name]);
@@ -1414,7 +1414,7 @@ static void TestJumpReplacesCameraStick(UIView *host, AKPreviewGamepad *manager)
     UIControl *jump=(id)Find(host,@"wolkaraforever.controls.jump");
     AKFixtureHostView *keyed=(id)host;
     assert(jump && jump.hidden && !rightStick.superview.hidden); // off: the camera ring, no such button
-    CGRect b=overlay.bounds;
+    CGRect b=overlay.bounds, safe=UIEdgeInsetsInsetRect(b,overlay.safeAreaInsets);
     CGPoint (^at)(CGFloat,CGFloat)=^CGPoint(CGFloat fx,CGFloat fy) {
         return [overlay convertPoint:CGPointMake(b.size.width*fx,b.size.height*fy) toView:host];
     };
@@ -1422,16 +1422,37 @@ static void TestJumpReplacesCameraStick(UIView *host, AKPreviewGamepad *manager)
         [manager toggleSettings];
         set(@"sticksOnly",YES); set(@"jumpReplacesCameraStick",YES); set(@"floatingSticks",floats.boolValue);
         [manager toggleSettings]; [host layoutIfNeeded];
-        assert(!jump.hidden && jump.enabled && jump.alpha<0.05 && rightStick.superview.hidden);
-        // The corner jumps, where the add-on draws its icon; the rest of the right side is the game's,
-        // the place of the camera stick too.
-        assert([host hitTest:at(0.98,0.97) withEvent:nil]==jump);
-        assert([host hitTest:[rightStick.superview convertPoint:rightStick.center toView:host] withEvent:nil]==host);
+        AKGamepadLayout *prefs=(id)[overlay valueForKey:@"preferences"];
+        assert(!jump.hidden && jump.enabled && fabs(jump.alpha-prefs.opacity)<0.001 && rightStick.superview.hidden);
+        // It starts where the camera stick was, and the camera half is the game's.
+        assert(hypot(jump.center.x-rightStick.superview.center.x,jump.center.y-rightStick.superview.center.y)<1);
+        CGPoint onJump=[overlay convertPoint:jump.center toView:host];
+        assert([host hitTest:onJump withEvent:nil]==jump);
         assert([host hitTest:at(0.70,0.30) withEvent:nil]==host);
+        // The corner, where the add-on draws its jump icon, is the same button.
+        assert([host hitTest:at(0.98,0.97) withEvent:nil]==jump);
+        if (floats.boolValue) {
+            [prefs addKeepFreeAreaWithX:0.5 y:0.1 width:0.5 height:0.9];
+            assert([host hitTest:onJump withEvent:nil]==jump);
+            [prefs clearKeepFreeAreas];
+        }
+        // Its size is its own: the sticks' slider leaves it alone, and it starts smaller than a stick.
+        assert(fabs(jump.frame.size.width-104*prefs.jumpScale)<0.5);
+        CGFloat front=prefs.frontScale; prefs.frontScale=1.4;
+        [overlay setNeedsLayout]; [overlay layoutIfNeeded];
+        assert(fabs(jump.frame.size.width-104*prefs.jumpScale)<0.5);
+        prefs.frontScale=front; [overlay setNeedsLayout]; [overlay layoutIfNeeded];
+        // Moved into the movement stick's half and pressed while that stick is held.
+        CGRect home=jump.frame, moved=home;
+        moved.origin=CGPointMake(b.size.width*0.25,b.size.height*0.45);
+        [prefs moveItem:@"jump" toFrame:moved inBounds:safe];
+        [overlay setNeedsLayout]; [overlay layoutIfNeeded];
+        assert(fabs(jump.frame.origin.x-moved.origin.x)<1 && fabs(jump.frame.origin.y-moved.origin.y)<1);
         AKFixtureTouch *touch=[AKFixtureTouch new];
         touch.point=CGPointMake(CGRectGetMidX(leftStick.bounds),0);
         [(UIControl *)leftStick beginTrackingWithTouch:touch withEvent:nil]; [overlay layoutIfNeeded];
-        assert([host hitTest:at(0.98,0.97) withEvent:nil]==jump); // while the movement stick is held
+        assert([host hitTest:[overlay convertPoint:jump.center toView:host] withEvent:nil]==jump);
+        assert(!jump.hidden && fabs(jump.frame.origin.x-moved.origin.x)<1);
         keyed.recordsKeys=YES;
         NSUInteger before=keyed.keys.count;
         [jump sendActionsForControlEvents:UIControlEventTouchDown]; Drain();
@@ -1441,12 +1462,15 @@ static void TestJumpReplacesCameraStick(UIView *host, AKPreviewGamepad *manager)
         assert(keyed.keys.count==before+2 && [keyed.keys.lastObject isEqual:@"49' 'up"]);
         keyed.recordsKeys=NO;
         [(UIControl *)leftStick cancelTrackingWithEvent:nil];
+        // Reset Positions puts it back.
+        [prefs resetPositions]; [overlay setNeedsLayout]; [overlay layoutIfNeeded];
+        assert(fabs(jump.frame.origin.x-home.origin.x)<1 && fabs(jump.frame.origin.y-home.origin.y)<1);
     }
     [manager toggleSettings];
     set(@"floatingSticks",NO); set(@"jumpReplacesCameraStick",NO); set(@"sticksOnly",NO);
     [manager toggleSettings]; [host layoutIfNeeded];
     assert(jump.hidden && !rightStick.superview.hidden);
-    puts("TOUCH_GAMEPAD_JUMP_SWITCH_PASS: Jump instead of camera stick makes the bottom right corner the jump, fixed and floating, also while the movement stick is held, and leaves the rest of the right side to the game; off, the camera stick is back.");
+    puts("TOUCH_GAMEPAD_JUMP_SWITCH_PASS: Jump instead of camera stick draws one Jump button in the camera stick's place, fixed and floating, always pressable, and leaves the rest of the right side to the game; off, the camera stick is back.");
 }
 // The floating arrangement is the mobile interface's, and only its: the mode is the whole gate.
 // In it, each thumb's half of the screen is its stick and the corner beyond the camera stick is

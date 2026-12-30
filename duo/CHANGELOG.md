@@ -13,6 +13,10 @@ correctness.
 
 ### Changed
 
+- **The round Jump button is back** (this branch only), with its **Jump button size** slider. It was
+  taken out on 2026-12-27. It shows while **Hide right stick** is on, with fixed and with floating
+  sticks; **Edit layout** moves it, and **Reset Positions** there puts it back. The bottom right corner
+  still jumps too.
 - **`duo/build_local.sh` also builds the app's own program** (this branch only), so nearly every
   change can be built on Linux. Icons, `Info.plist`, project settings and the JIT helper still come
   from the last Mac build. Not yet tried on the device.
@@ -30,9 +34,8 @@ correctness.
 ### Changed
 
 - **Hide right stick** (this branch only): the **Jump instead of camera stick** switch, removed on
-  2026-12-26, is back under this name and without a button of its own. With it on there is no camera stick, and the bottom right corner jumps,
-  where WolkaraRoue draws its jump icon, with fixed and with floating sticks. The app draws nothing
-  there. Not yet tried on the device.
+  2026-12-26, is back under this name. With it on there is no camera stick, and the bottom right corner jumps,
+  where WolkaraRoue draws its jump icon, with fixed and with floating sticks. Not yet tried on the device.
 
 ### Fixed
 

@@ -381,7 +381,7 @@ static const CGFloat AKWalkLockSize = 48, AKWalkLockGap = 28;
 
 @interface AKGamepadOverlay : UIView <UIGestureRecognizerDelegate>
 @property(nonatomic, readonly) NSDictionary<NSString *,AKGamepadButton *> *buttons;
-@property(nonatomic, readonly) AKGamepadButton *cornerJump;
+@property(nonatomic, readonly) AKGamepadButton *jumpPad;
 @property(nonatomic, readonly) AKGamepadStick *leftStick;
 @property(nonatomic, readonly) AKGamepadStick *rightStick;
 @property(nonatomic, readonly) AKGamepadLayout *preferences;
@@ -412,14 +412,17 @@ static const CGFloat AKFloatJumpRadius = 0.16;
 static const CGFloat AKFloatLeftMinX = 0.10, AKFloatLeftMaxX = 0.42;
 static const CGFloat AKFloatLeftMinY = 0.42, AKFloatLeftLowY = 0.86;
 static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRightMaxY = 0.92;
+// The Jump button that replaces the camera stick: its diameter at 100 % of its own size
+// slider (the stick's 104 points), and how far outside it a thumb still hits it.
+static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
 @implementation AKGamepadOverlay {
     NSDictionary<NSString *,UIView *> *_items;
     NSDictionary<NSString *,AKGamepadButton *> *_slots;
     AKGamepadButton *_jumpButton;
-    // Jump in place of the camera stick: the bottom right corner, in the fixed and the floating
-    // arrangement. Nothing is drawn, because the WolkaraRoue add-on draws its jump icon there. Not A
-    // itself: A is part of the camera ring, which is hidden then. It is A's slot, so it sends what A sends.
-    AKGamepadButton *_cornerJump;
+    // Jump in place of the camera stick, one button for the fixed and the floating arrangement.
+    // It is not part of the camera ring, which is not there then: it stays put, stays visible and
+    // can be pressed while the movement stick is held. It is A's slot, so it sends what A sends.
+    AKGamepadButton *_jumpPad;
     NSMutableDictionary<NSString *,NSValue *> *_dragOrigins;
     UIView *_settings;
     UIButton *_editDone, *_editReset;
@@ -491,13 +494,15 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         _rightStick.accessibilityLabel = AKHostLocalized(@"touch.gamepad.rightStick");
         _leftStick.accessibilityIdentifier = @"tolkara.gamepad.leftStick"; _rightStick.accessibilityIdentifier = @"tolkara.gamepad.rightStick";
         [left addSubview:_leftStick]; [right addSubview:_rightStick];
-        _cornerJump = [AKGamepadButton new];
-        _cornerJump.slot = GCInputButtonA; _cornerJump.element = _jumpButton.element;
-        _cornerJump.alpha = AKFloatIdleAlpha; _cornerJump.hidden = YES;
-        _cornerJump.accessibilityLabel = AKHostLocalized(@"touch.gamepad.jump");
-        _cornerJump.accessibilityIdentifier = @"wolkaraforever.controls.jump"; // not A's: both exist
-        [self addSubview:_cornerJump];
-        _items = @{@"left":left,@"right":right,@"LB":slots[GCInputLeftShoulder],@"LT":slots[GCInputLeftTrigger],
+        _jumpPad = [AKGamepadButton new];
+        _jumpPad.slot = GCInputButtonA; _jumpPad.element = _jumpButton.element;
+        [_jumpPad setTitle:AKHostLocalized(@"touch.gamepad.jump") forState:UIControlStateNormal];
+        _jumpPad.titleLabel.font = [UIFont systemFontOfSize:22 weight:UIFontWeightSemibold]; // drawn at its size, about 13
+        _jumpPad.titleLabel.adjustsFontSizeToFitWidth = YES;
+        _jumpPad.layer.cornerRadius = AKJumpPadSize / 2;
+        _jumpPad.accessibilityLabel = AKHostLocalized(@"touch.gamepad.jump");
+        [self addSubview:_jumpPad];
+        _items = @{@"jump":_jumpPad,@"left":left,@"right":right,@"LB":slots[GCInputLeftShoulder],@"LT":slots[GCInputLeftTrigger],
             @"RB":slots[GCInputRightShoulder],@"RT":slots[GCInputRightTrigger],@"menu":slots[GCInputButtonMenu]};
         for (NSString *name in _items) {
             UIView *item = _items[name]; item.accessibilityIdentifier = [@"wolkaraforever.layout." stringByAppendingString:name];
@@ -506,6 +511,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
             UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
             pan.delegate = self; [item addGestureRecognizer:pan];
         }
+        _jumpPad.accessibilityIdentifier = @"wolkaraforever.controls.jump"; // not A's: both exist
         _editDone = [UIButton buttonWithType:UIButtonTypeSystem];
         [_editDone setTitle:AKHostLocalized(@"touch.gamepad.doneEditing") forState:UIControlStateNormal];
         _editDone.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.96];
@@ -856,9 +862,10 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     _leftStick.enabled = _rightStick.enabled = !self.configuring;
     BOOL jumpOnly = [self jumpReplacesCameraStick];
     if (jumpOnly && _rightStick.held) [_rightStick cancelTrackingWithEvent:nil];
-    if (jumpOnly) _items[@"right"].hidden = YES;
-    _cornerJump.hidden = !jumpOnly || !_controlsVisible || self.configuring;
-    if (_cornerJump.hidden) [_cornerJump releaseInput];
+    // The Jump button stands in for the whole camera ring, in the editor too, where it is moved.
+    if (jumpOnly) _items[@"right"].hidden = YES; else _jumpPad.hidden = YES;
+    _jumpPad.enabled = !self.configuring || _editing;
+    if (_jumpPad.hidden) [_jumpPad releaseInput];
     _editDone.hidden = _editReset.hidden = _hint.hidden = !_editing;
     _editGrid.hidden = _editAxes.hidden = !_editing;
     BOOL floating = [self floatingActive];
@@ -882,7 +889,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         _controlsVisible && !self.configuring;
 }
 // Jump in place of the camera stick: sticks only, a mobile interface, the player asked, and not
-// behind the settings panel; the layout editor leaves the camera ring out too. The
+// behind the settings panel. The layout editor shows it, so it can be moved. The
 // camera is then the game's own direct-touch drag, which a touch nothing here claims reaches.
 - (BOOL)jumpReplacesCameraStick {
     return AKInterfaceModeIsMobile() && _preferences.sticksOnly && _preferences.jumpReplacesCameraStick &&
@@ -919,7 +926,7 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     if ([self floatingActive]) return [self floatingHit:point event:event];
     UIView *hit = [super hitTest:point withEvent:event];
     if (self.configuring) return hit; // Editing/settings must never click the game.
-    if (hit == self || hit == _cornerJump || hit == _items[@"left"] || hit == _items[@"right"]) {
+    if (hit == self || hit == _items[@"left"] || hit == _items[@"right"]) {
         AKGamepadButton *jump = [self jumpAround:point event:event];
         return jump;
     }
@@ -934,6 +941,12 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     [stick cancelTrackingWithEvent:nil];
     return NO;
 }
+// A press on the Jump button is the jump, whatever it lies over and whatever the stick is doing.
+- (AKGamepadButton *)jumpPadAt:(CGPoint)point slop:(CGFloat)slop {
+    if (_jumpPad.hidden || !_jumpPad.enabled) return nil;
+    CGFloat distance = hypot(point.x - _jumpPad.center.x, point.y - _jumpPad.center.y);
+    return distance <= _jumpPad.frame.size.width / 2 + slop ? _jumpPad : nil;
+}
 - (BOOL)inJumpCorner:(CGPoint)point {
     CGSize size = self.bounds.size;
     return hypot(size.width - point.x, size.height - point.y) <= AKFloatJumpRadius * size.height;
@@ -947,7 +960,9 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
     if (size.width <= 0 || size.height <= 0) return nil;
     CGFloat h = size.height;
     CGFloat fx = point.x / size.width, fy = point.y / h;
-    // The areas the player reserved come first and win over the rest: a touch there belongs to the
+    AKGamepadButton *pad = [self jumpPadAt:point slop:0];
+    if (pad) return pad;
+    // The areas the player reserved come next and win over the rest: a touch there belongs to the
     // game, or to whatever was installed in it.
     for (NSDictionary<NSString *, NSNumber *> *area in _preferences.keepFree) {
         CGFloat ax = area[@"x"].doubleValue, ay = area[@"y"].doubleValue;
@@ -960,8 +975,12 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
         if (zone.hidden) continue;
         if (CGRectContainsPoint(zone.frame, point)) return zone;
     }
+    pad = [self jumpPadAt:point slop:AKJumpPadSlop];
+    if (pad) return pad;
     if ([self inJumpCorner:point]) {
-        AKGamepadButton *jump = _cornerJump.hidden ? _jumpButton : _cornerJump;
+        // With the Jump button on screen the corner is that same button: the WolkaraRoue add-on draws
+        // its jump icon there, and a picture of a button has to be one.
+        AKGamepadButton *jump = _jumpPad.hidden ? _jumpButton : _jumpPad;
         return jump.enabled ? jump : nil;
     }
     if (fx <= AKFloatLeftMaxX && (fy >= AKFloatLeftLowY || (fx >= AKFloatLeftMinX && fy >= AKFloatLeftMinY)))
@@ -979,7 +998,11 @@ static const CGFloat AKFloatRightMinX = 0.64, AKFloatRightMinY = 0.25, AKFloatRi
 static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachAngle = M_PI / 3;
 - (AKGamepadButton *)jumpAround:(CGPoint)point event:(UIEvent *)event {
     if (!AKInterfaceModeIsMobile() || !_preferences.sticksOnly || self.configuring) return nil;
-    if ([self jumpReplacesCameraStick]) return !_cornerJump.hidden && [self inJumpCorner:point] ? _cornerJump : nil;
+    if ([self jumpReplacesCameraStick]) {
+        AKGamepadButton *pad = [self jumpPadAt:point slop:AKJumpPadSlop];
+        // The corner is the same button: the WolkaraRoue add-on draws its jump icon there.
+        return pad ?: (!_jumpPad.hidden && _jumpPad.enabled && [self inJumpCorner:point] ? _jumpPad : nil);
+    }
     AKGamepadButton *jump = _jumpButton;
     UIView *ring = _items[@"right"];
     if (!jump || jump.hidden || !jump.enabled || !ring || ring.hidden) return nil;
@@ -1033,8 +1056,13 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         [self place:@"left" frame:CGRectMake(left,bottom-side,side,side) baseSize:CGSizeMake(216,216) safe:safe];
     if (!(floating && _rightStick.held))
         [self place:@"right" frame:CGRectMake(right-side,bottom-side,side,side) baseSize:CGSizeMake(216,216) safe:safe];
-    CGFloat corner = AKFloatJumpRadius * self.bounds.size.height;
-    _cornerJump.frame = CGRectMake(self.bounds.size.width - corner, self.bounds.size.height - corner, corner * 2, corner * 2);
+    // Where the camera stick would be, until it is moved to a place of its own.
+    if ([self jumpReplacesCameraStick]) {
+        UIView *ring = _items[@"right"];
+        CGFloat jumpSide = MAX(44,AKJumpPadSize*_preferences.jumpScale);
+        [self place:@"jump" frame:CGRectMake(ring.center.x-jumpSide/2,ring.center.y-jumpSide/2,jumpSide,jumpSide)
+            baseSize:CGSizeMake(AKJumpPadSize,AKJumpPadSize) safe:safe];
+    }
     _leftStick.frame = _rightStick.frame = CGRectMake(56,56,104,104);
     NSArray *leftNames = @[@"dpad.up",@"dpad.right",@"dpad.down",@"dpad.left"];
     NSArray *rightNames = @[GCInputButtonY,GCInputButtonB,GCInputButtonA,GCInputButtonX];
@@ -1217,18 +1245,19 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     NSMutableArray *sliders = [NSMutableArray new], *values = [NSMutableArray new];
     NSArray *names = @[AKHostLocalized(@"touch.settings.transparency"), AKHostLocalized(@"touch.settings.shoulderSize"),
                        AKHostLocalized(@"touch.settings.stickSize"), AKHostLocalized(@"touch.settings.moveSensitivity"),
-                       AKHostLocalized(@"touch.settings.cameraSensitivity")];
+                       AKHostLocalized(@"touch.settings.cameraSensitivity"),
+                       AKHostLocalized(@"touch.settings.jumpSize")];
     CGFloat initial[] = {1-_preferences.opacity,_preferences.rearScale,_preferences.frontScale,
-                         _preferences.moveSensitivity,_preferences.cameraSensitivity};
-    CGFloat min[] = {0,0.8,0.65,0.3,0.3}, max[] = {0.95,1.5,1.4,1,1};
-    for (NSUInteger i=0; i<5; i++) {
+                         _preferences.moveSensitivity,_preferences.cameraSensitivity,_preferences.jumpScale};
+    CGFloat min[] = {0,0.8,0.65,0.3,0.3,0.45}, max[] = {0.95,1.5,1.4,1,1,1.3};
+    for (NSUInteger i=0; i<6; i++) {
         UILabel *value = [self label:@""]; [values addObject:value]; [sizes addArrangedSubview:value];
         UISlider *slider = [UISlider new]; slider.tag = i; slider.minimumValue = min[i]; slider.maximumValue = max[i]; slider.value = initial[i];
-        slider.accessibilityLabel = names[i]; slider.accessibilityIdentifier = [@"wolkaraforever.controls." stringByAppendingString:@[@"transparency",@"rearScale",@"frontScale",@"moveSensitivity",@"cameraSensitivity"][i]];
+        slider.accessibilityLabel = names[i]; slider.accessibilityIdentifier = [@"wolkaraforever.controls." stringByAppendingString:@[@"transparency",@"rearScale",@"frontScale",@"moveSensitivity",@"cameraSensitivity",@"jumpScale"][i]];
         [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
         [sliders addObject:slider]; [sizes addArrangedSubview:slider];
     }
-    _sliders = sliders; _values = values; [self updateValues];
+    _sliders = sliders; _values = values; [self updateValues]; [self updateJumpSizeRow];
     // A switch for an arrangement Standard does not use would be a control that does
     // nothing, so it exists only where sticks-only does.
     if (AKInterfaceModeIsMobile()) {
@@ -1364,7 +1393,13 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
         _values[3].text = AKHostLocalizedFormat(@"touch.settings.moveSensitivity.value", _preferences.moveSensitivity*100);
         _values[4].text = AKHostLocalizedFormat(@"touch.settings.cameraSensitivity.value", _preferences.cameraSensitivity*100);
     }
+    if (_values.count > 5) _values[5].text = AKHostLocalizedFormat(@"touch.settings.jumpSize.value", _preferences.jumpScale*100);
     for (NSUInteger i=0; i<_sliders.count; i++) _sliders[i].accessibilityValue = _values[i].text;
+}
+// The Jump button's size matters only where that button is drawn.
+- (void)updateJumpSizeRow {
+    if (_sliders.count > 5)
+        _sliders[5].hidden = _values[5].hidden = !(_preferences.sticksOnly && _preferences.jumpReplacesCameraStick && AKInterfaceModeIsMobile());
 }
 - (void)sliderChanged:(UISlider *)slider {
     if (slider.tag == 0) _preferences.opacity = 1-slider.value;
@@ -1372,6 +1407,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     else if (slider.tag == 2) _preferences.frontScale = slider.value;
     else if (slider.tag == 3) _preferences.moveSensitivity = slider.value;
     else if (slider.tag == 4) _preferences.cameraSensitivity = slider.value;
+    else if (slider.tag == 5) _preferences.jumpScale = slider.value;
     [_preferences save]; [self updateValues]; [self updateAppearance];
 }
 - (void)swapShouldersChanged:(UISwitch *)sender {
@@ -1380,11 +1416,12 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
 }
 - (void)sticksOnlyChanged:(UISwitch *)sender {
     [self reset]; _preferences.sticksOnly = sender.on; [_preferences save];
-    _jumpOnlyRow.hidden = !sender.on;
+    _jumpOnlyRow.hidden = !sender.on; [self updateJumpSizeRow];
     [self updateAppearance];
 }
 - (void)jumpOnlyChanged:(UISwitch *)sender {
     [self reset]; _preferences.jumpReplacesCameraStick = sender.on; [_preferences save];
+    [self updateJumpSizeRow];
     AKGamepadLog(@"touch gamepad: jump instead of camera stick %@", sender.on ? @"on" : @"off");
     [self updateAppearance];
 }
@@ -1413,6 +1450,8 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [self reset]; [_preferences reset];
     _sliders[0].value = 1-_preferences.opacity; _sliders[1].value = _preferences.rearScale; _sliders[2].value = _preferences.frontScale;
     if (_sliders.count > 4) { _sliders[3].value = _preferences.moveSensitivity; _sliders[4].value = _preferences.cameraSensitivity; }
+    if (_sliders.count > 5) _sliders[5].value = _preferences.jumpScale;
+    [self updateJumpSizeRow];
     _hapticsSwitch.on = _preferences.hapticsEnabled; _swapShouldersSwitch.on = !_preferences.swapShoulders;
     _overlaySwitch.on = _preferences.performanceOverlayEnabled;
     _sticksOnlySwitch.on = _preferences.sticksOnly; _floatingSwitch.on = _preferences.floatingSticks;
@@ -1436,7 +1475,7 @@ static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachA
     [self releaseStickButton:@"reset"];
     for (AKGamepadButton *zone in _zoneButtons) [zone releaseInput];
     for (AKGamepadButton *button in _buttons.allValues) [button releaseInput];
-    [_cornerJump releaseInput];
+    [_jumpPad releaseInput];
     [_leftStick reset]; [_rightStick reset];
 }
 @end
@@ -1962,7 +2001,7 @@ static const NSTimeInterval AKWalkPinchWindow = 0.15;
         };
         for (AKGamepadButton *button in _overlay.buttons.allValues)
             [button addTarget:self action:@selector(buttonChanged:) forControlEvents:UIControlEventValueChanged];
-        [_overlay.cornerJump addTarget:self action:@selector(buttonChanged:) forControlEvents:UIControlEventValueChanged];
+        [_overlay.jumpPad addTarget:self action:@selector(buttonChanged:) forControlEvents:UIControlEventValueChanged];
         [_overlay.leftStick addTarget:self action:@selector(stickChanged:) forControlEvents:UIControlEventValueChanged];
         [_overlay.rightStick addTarget:self action:@selector(stickChanged:) forControlEvents:UIControlEventValueChanged];
         _active = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;

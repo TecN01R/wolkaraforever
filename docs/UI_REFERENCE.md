@@ -383,7 +383,7 @@ covers how to use them; the list here is what each one is.
 | **Shoulder button size**, **Sticks and face button size** | The size of the controls. |
 | **Movement stick sensitivity**, **Camera stick sensitivity** | How strongly each stick responds, 30-100 %. At 100 % a stick is unchanged; lower is finer movement or a calmer camera. |
 | **Sticks and jump only** | Hides every other button (phone layout). |
-| **Hide right stick** (this fork) | With **Sticks and jump only** on: there is no camera stick. The bottom right corner jumps (nothing is drawn there; the WolkaraRoue add-on puts its jump icon on it), and touches elsewhere on the right go to the game itself, where dragging turns the camera. The same with floating sticks. Shown only while **Sticks and jump only** is on. |
+| **Hide right stick** (this fork) | With **Sticks and jump only** on: there is no camera stick, a round **Jump** button takes its place, and touches elsewhere on the right go to the game itself, where dragging turns the camera. The button is the same with floating sticks: always on screen; **Edit layout** moves it and **Jump button size** (45-130 %, 60 % at first) sizes it apart from the sticks. The bottom right corner jumps too, where the WolkaraRoue add-on draws its jump icon. Shown only while **Sticks and jump only** is on. |
 | **Floating sticks** | Sticks that find your thumb, with jump in the corner (phone layout). In this fork a stick appears only once the thumb moves: a tap in its half goes to the game (a quest's **Accept**, a bag), and a press of about half a second is a right click when it lifts. |
 | **Triggers on the outside** | Which side the shoulder buttons sit on. Greyed in the simple layout. |
 | **Haptic feedback** | Controller vibration. |
