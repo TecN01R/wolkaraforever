@@ -11,6 +11,12 @@ correctness.
 
 ## 2026-12-29
 
+### Changed
+
+- **`duo/build_local.sh` also builds the app's own program** (this branch only), so nearly every
+  change can be built on Linux. Icons, `Info.plist`, project settings and the JIT helper still come
+  from the last Mac build. Not yet tried on the device.
+
 ### Fixed
 
 - **"The ZIP archive has too many entries"** (this branch only). An add-on ZIP with more than 20,000

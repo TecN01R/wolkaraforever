@@ -928,7 +928,7 @@ static NSString *AKAudioStateDescription(void) {
         (void)action;
         [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WoWInstallRequested.wowf"];
         [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WoWRepairRequested.wowf"];
-        WKLog(@"wow", @"user accepted repair after guest reported damaged installation");
+        WKLog("wow", @"user accepted repair after guest reported damaged installation");
         exit(0);
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:WKLocalized(@"home.action.close") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
@@ -1918,14 +1918,14 @@ static void EndClosingProcess(void) {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WolkaraForever.GuestAlert.Last"];
     if(fullStartup && guestDamage.length) {
         fprintf(log,"[host] guest reported damaged installation; offering launcher repair\n"); fflush(log);
-        WKLog(@"wow", @"guest-error class=damaged-installation message=%@",guestDamage);
+        WKLog("wow", @"guest-error class=damaged-installation message=%@",guestDamage);
         self.status.text=WKLocalized(@"shell.repairRequired.status");
         [self showStartStopped];
         [self presentDamagedInstallationRecovery:guestDamage];
         return;
     }
     if(fullStartup && guestAlert.length) {
-        WKLog(@"wow", @"guest-error class=guest-alert message=%@",guestAlert);
+        WKLog("wow", @"guest-error class=guest-alert message=%@",guestAlert);
     }
     // The outcome as the host saw it (tools/run.sh requires "returned").
     fprintf(log,"[host] native %s %s\n",fullStartup?"startup":"first initializer",ok?"returned":"stopped"); fflush(log);
