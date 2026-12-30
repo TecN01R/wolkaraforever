@@ -14,8 +14,7 @@ local REACH_SMALL = 0.40
 local SWIPE = 0.35
 local HOLD = 3
 
-local root, tab, flip, jump, range, flash, setButton
-local JUMP = 0.16
+local root, tab, flip, range, flash, setButton
 local FLIP_RADIUS, FLIP_ANGLE = 0.20, 45
 local pages, buttons = {}, {}
 
@@ -246,19 +245,6 @@ function Fan:Init()
         end
     end
 
-    jump = CreateFrame("Frame", "WolkaraMobileJumpArt", root)
-    jump:EnableMouse(false)
-    jump:SetFrameLevel(root:GetFrameLevel() + 1)
-    jump.disc = ns.Disc(jump, "BACKGROUND", 0.06, 0.06, 0.09, 0.72, 0)
-    jump.rim = ns.Disc(jump, "BORDER", 1, 0.82, 0.3, 0.18, 0)
-    jump.rim:ClearAllPoints()
-    jump.icon = jump:CreateTexture(nil, "ARTWORK")
-    jump.icon:SetTexture(Icon("Interface\\Icons\\Ability_HeroicLeap", "Interface\\Icons\\Ability_Kick"))
-    jump.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    jump.iconFrame = CreateFrame("Frame", nil, jump)
-    jump.icon:SetParent(jump.iconFrame)
-    ns.Circle(jump.iconFrame, jump.icon)
-    jump.label = ns.Label(jump, "GameFontNormalSmall", "Jump")
     flash = CreateFrame("Frame", nil, root)
     flash:EnableMouse(false)
     flash:SetFrameLevel(root:GetFrameLevel() + 2)
@@ -424,17 +410,6 @@ function Fan:Layout()
     local fx, fy = Polar(top, PAGE_ANGLE)
     Place(flip, fx, fy, small, REACH_SMALL)
     tab:SetFrameLevel(root:GetFrameLevel() + 6)
-    local radius = height * JUMP
-    jump:ClearAllPoints()
-    jump:SetSize(radius * 2, radius * 2)
-    jump:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", 0, 0)
-    jump.rim:SetPoint("TOPLEFT", -2, 2)
-    jump.rim:SetPoint("BOTTOMRIGHT", 2, -2)
-    local iconSize = radius * 0.55
-    jump.iconFrame:ClearAllPoints()
-    jump.iconFrame:SetSize(iconSize, iconSize)
-    jump.iconFrame:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", -radius * 0.42, radius * 0.42)
-    jump.icon:SetAllPoints(jump.iconFrame)
     local rx, ry = Polar(outer + size * 0.85, FIRST)
     range:ClearAllPoints()
     range:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", rx, ry + size * 0.15)
@@ -453,7 +428,6 @@ function Fan:Layout()
     flash:ClearAllPoints()
     flash:SetSize(reach, reach)
     flash:SetPoint("CENTER", UIParent, "BOTTOMRIGHT", 0, 0)
-    jump.label:Hide()
     flip:SetFrameLevel(root:GetFrameLevel() + 6)
 
     flip:SetAttribute("page", fan.page)

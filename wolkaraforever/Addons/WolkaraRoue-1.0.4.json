@@ -46,8 +46,8 @@
       "size": 3456
     },
     "WolkaraRoue/Fan.lua": {
-      "sha256": "877ad3d30a9f8f01eb1d341dcd2c184d779e83d8d96487b56468c9cf08cb9474",
-      "size": 22640
+      "sha256": "6a782317e6e39405b056724641a756e199536725a574a0d0b0fa9d3492865e7b",
+      "size": 21391
     },
     "WolkaraRoue/Free.lua": {
       "sha256": "b3de667fd0167109971e4cc3ffee884c04eff398ab6b1db535884f0744df2afc",
@@ -146,6 +146,6 @@
   "interface": 16001,
   "name": "WolkaraRoue",
   "release": "1.0.4",
-  "sha256": "b10d5890a27d23754e38a7924c5b0023f2ae982ddcbb6db7f3942561e1e39342",
+  "sha256": "8e7b679beba7491bccf40d685330131a2bf00c96c4e3c492acc42327213ff6c9",
   "version": 1
 }

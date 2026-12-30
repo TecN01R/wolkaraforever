@@ -1429,8 +1429,8 @@ static void TestJumpReplacesCameraStick(UIView *host, AKPreviewGamepad *manager)
         CGPoint onJump=[overlay convertPoint:jump.center toView:host];
         assert([host hitTest:onJump withEvent:nil]==jump);
         assert([host hitTest:at(0.70,0.30) withEvent:nil]==host);
-        // The corner, where the add-on draws its jump icon, is the same button.
-        assert([host hitTest:at(0.98,0.97) withEvent:nil]==jump);
+        // The corner is the game's: this button is the only jump.
+        assert([host hitTest:at(0.98,0.97) withEvent:nil]==host);
         if (floats.boolValue) {
             [prefs addKeepFreeAreaWithX:0.5 y:0.1 width:0.5 height:0.9];
             assert([host hitTest:onJump withEvent:nil]==jump);

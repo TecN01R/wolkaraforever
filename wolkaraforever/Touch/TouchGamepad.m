@@ -947,10 +947,6 @@ static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
     CGFloat distance = hypot(point.x - _jumpPad.center.x, point.y - _jumpPad.center.y);
     return distance <= _jumpPad.frame.size.width / 2 + slop ? _jumpPad : nil;
 }
-- (BOOL)inJumpCorner:(CGPoint)point {
-    CGSize size = self.bounds.size;
-    return hypot(size.width - point.x, size.height - point.y) <= AKFloatJumpRadius * size.height;
-}
 // A press in a thumb's half is that stick's; the corner beyond the camera stick is the jump;
 // everywhere else - including any area the player reserved - is not ours, so the touch goes on
 // to whatever is underneath. Nothing here forwards a touch by hand: returning nil is the app's
@@ -977,12 +973,9 @@ static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
     }
     pad = [self jumpPadAt:point slop:AKJumpPadSlop];
     if (pad) return pad;
-    if ([self inJumpCorner:point]) {
-        // With the Jump button on screen the corner is that same button: the WolkaraRoue add-on draws
-        // its jump icon there, and a picture of a button has to be one.
-        AKGamepadButton *jump = _jumpPad.hidden ? _jumpButton : _jumpPad;
-        return jump.enabled ? jump : nil;
-    }
+    // With the Jump button on screen the corner is the game's; without it, the corner is the jump.
+    if (_jumpPad.hidden && hypot(size.width - point.x, h - point.y) <= AKFloatJumpRadius * h)
+        return _jumpButton.enabled ? _jumpButton : nil;
     if (fx <= AKFloatLeftMaxX && (fy >= AKFloatLeftLowY || (fx >= AKFloatLeftMinX && fy >= AKFloatLeftMinY)))
         return [self stickHeld:_leftStick event:event] ? _sink : _leftStick;
     if (fx >= AKFloatRightMinX && fy >= AKFloatRightMinY && fy <= AKFloatRightMaxY && ![self jumpReplacesCameraStick])
@@ -998,11 +991,7 @@ static const CGFloat AKJumpPadSize = 104, AKJumpPadSlop = 12;
 static const CGFloat AKJumpReachOuter = 146, AKJumpReachInner = 50, AKJumpReachAngle = M_PI / 3;
 - (AKGamepadButton *)jumpAround:(CGPoint)point event:(UIEvent *)event {
     if (!AKInterfaceModeIsMobile() || !_preferences.sticksOnly || self.configuring) return nil;
-    if ([self jumpReplacesCameraStick]) {
-        AKGamepadButton *pad = [self jumpPadAt:point slop:AKJumpPadSlop];
-        // The corner is the same button: the WolkaraRoue add-on draws its jump icon there.
-        return pad ?: (!_jumpPad.hidden && _jumpPad.enabled && [self inJumpCorner:point] ? _jumpPad : nil);
-    }
+    if ([self jumpReplacesCameraStick]) return [self jumpPadAt:point slop:AKJumpPadSlop];
     AKGamepadButton *jump = _jumpButton;
     UIView *ring = _items[@"right"];
     if (!jump || jump.hidden || !jump.enabled || !ring || ring.hidden) return nil;
