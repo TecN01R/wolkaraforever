@@ -29,6 +29,12 @@ correctness.
   before), with 192 MiB prepared instead of 1 GiB, and the game started on it. The add-on and sound
   changes are not yet tried there.
 
+### Fixed
+
+- **The JIT helper leaves no copy of the pairing file behind.** When the app closed during an attempt, the helper ended
+  without deleting its temporary copy. It now deletes it before it ends, and any older one at the next attempt.
+  Not yet tried on the device.
+
 ## 2026-12-27
 
 ### Fixed

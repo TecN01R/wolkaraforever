@@ -7,6 +7,23 @@ import StikJIT
 // Visible in the device's system log (process WolkaraJITHelper); never pairing data.
 private func helperLog(_ message: String) { NSLog("WolkaraJITHelper: %@", message) }
 
+/// The pairing file's copies on disk. Leaving the process skips every `defer`, so they are also removed before that,
+/// and when a request arrives, for a helper that iOS ended.
+private enum PairingCopies {
+    static func newURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("pairing-\(UUID().uuidString).plist")
+    }
+    static func removeAll() {
+        let folder = FileManager.default.temporaryDirectory
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("pairing-") && file.pathExtension == "plist" {
+            do { try FileManager.default.removeItem(at: file) } catch {
+                helperLog("a pairing copy could not be removed: \(error.localizedDescription)")
+            }
+        }
+    }
+}
+
 /// The extension's principal class: receives the app's XPC endpoint and serves one worker.
 @objc(WKJITRequestHandler)
 final class JITRequestHandler: NSObject, NSExtensionRequestHandling {
@@ -29,7 +46,10 @@ final class JITRequestHandler: NSObject, NSExtensionRequestHandling {
         connection.exportedInterface = NSXPCInterface(with: WKJITWorker.self)
         connection.exportedObject = JITWorker(connection: connection)
         // The app ended the request or went away: nothing is left to do in this process.
-        connection.invalidationHandler = { exit(0) }
+        connection.invalidationHandler = {
+            PairingCopies.removeAll()
+            exit(0)
+        }
         connection.resume()
         Self.connections.append(connection)
         // The app's listener hears of this connection only when a message arrives on it.
@@ -58,7 +78,8 @@ final class JITWorker: NSObject, WKJITWorker {
         queue.async { [self] in
             let fileManager = FileManager.default
             // The pairing file exists on disk only for the length of this call.
-            let pairingURL = fileManager.temporaryDirectory.appendingPathComponent("pairing-\(UUID().uuidString).plist")
+            PairingCopies.removeAll()
+            let pairingURL = PairingCopies.newURL()
             do {
                 try pairingFile.write(to: pairingURL, options: [.atomic, .completeFileProtection])
                 defer { try? fileManager.removeItem(at: pairingURL) }
