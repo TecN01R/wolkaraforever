@@ -44,12 +44,10 @@ FOUNDATION_EXPORT NSString *const TKAddonStoredUpdateTerminal;      // "failed-t
 
 FOUNDATION_EXPORT BOOL TKAddonProviderIsCurseForge(NSDictionary *_Nullable provider);
 
-// The text of one .toc manifest, as far as the add-on hub reads one: its first 256 KiB, cut
-// back to the last whole line. The metadata the hub uses (`## Title:`, `## Interface:` ...)
-// sits at the top, and a manifest can be far larger than that window: QuestieDB keeps its
-// whole database in its .toc files, 12 to 55 MB each. nil when the file cannot be read, is
-// empty, or has no line break inside the window.
-FOUNDATION_EXPORT NSString *_Nullable TKAddonReadTOCText(NSString *path);
+// A TOC title as plain text. Titles may carry the game's own markup, such as
+// `|cffb48cffSpoken|r` or a `|T...|t` icon: the game draws it, a label here would print it.
+// Nil when nothing readable is left, so a caller can fall back to the folder's name.
+FOUNDATION_EXPORT NSString *_Nullable TKAddonPlainTitle(NSString *_Nullable title);
 
 @interface TKAddonRecord : NSObject
 @property(nonatomic, copy) NSString *identifier;
@@ -148,6 +146,12 @@ FOUNDATION_EXPORT NSString *_Nullable TKAddonReadTOCText(NSString *path);
 // than stored, because provenance is what the audit reads.
 - (BOOL)importZIPAtURL:(NSURL *)url provider:(nullable NSDictionary *)provider
             provenance:(NSString *)provenance error:(NSError **)error;
+
+// Inspect a ZIP without changing installed files. The returned names are the existing
+// folders that would be replaced. An error returns nil.
+- (nullable NSArray<NSString *> *)replacementFoldersForZIPAtURL:(NSURL *)url error:(NSError **)error;
+// Only the exact set of folders the user confirmed may be replaced.
+- (BOOL)importZIPAtURL:(NSURL *)url replacingFolders:(NSArray<NSString *> *)confirmed error:(NSError **)error;
 
 // Replace one managed package's contents from an archive, transactionally.
 //

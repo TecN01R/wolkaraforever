@@ -146,6 +146,42 @@ intent() {
         echo "$f $dst $(intent "$dst")"
     done
     echo "#"
+    echo "# AddonIndex: the add-on folder, read once for the game's start"
+    git ls-files wolkaraforever/AddonIndex | while read -r f; do
+        case "$f" in
+            wolkaraforever/AddonIndex/tests/*) dst=tests/${f#wolkaraforever/AddonIndex/tests/};;
+            *) dst=runtime/${f#wolkaraforever/AddonIndex/};;
+        esac
+        echo "$f $dst $(intent "$dst")"
+    done
+    echo "#"
+    echo "# GamePath: a shorter name for a game folder that lies too deep"
+    git ls-files wolkaraforever/GamePath | while read -r f; do
+        case "$f" in
+            wolkaraforever/GamePath/tests/*) dst=tests/${f#wolkaraforever/GamePath/tests/};;
+            *) dst=runtime/${f#wolkaraforever/GamePath/};;
+        esac
+        echo "$f $dst $(intent "$dst")"
+    done
+    echo "#"
+    echo "# LargeBlocks: the game's large blocks, in memory backed by a file"
+    git ls-files wolkaraforever/LargeBlocks | while read -r f; do
+        case "$f" in
+            wolkaraforever/LargeBlocks/tests/*) dst=tests/${f#wolkaraforever/LargeBlocks/tests/};;
+            *) dst=runtime/${f#wolkaraforever/LargeBlocks/};;
+        esac
+        echo "$f $dst $(intent "$dst")"
+    done
+    echo "#"
+    echo "# BackgroundLocks: the game's file locks, let go in the background"
+    git ls-files wolkaraforever/BackgroundLocks | while read -r f; do
+        case "$f" in
+            wolkaraforever/BackgroundLocks/tests/*) dst=tests/${f#wolkaraforever/BackgroundLocks/tests/};;
+            *) dst=runtime/${f#wolkaraforever/BackgroundLocks/};;
+        esac
+        echo "$f $dst $(intent "$dst")"
+    done
+    echo "#"
     echo "# Input: any button, on any controller, in one stream (diagnostic)"
     git ls-files wolkaraforever/Input | while read -r f; do
         case "$f" in
@@ -188,6 +224,20 @@ intent() {
     echo "# page names all four, which is the only way a reader can tell whose is whose."
     for f in LICENSE NOTICE.md; do
         echo "$f WolkaraForever-$f $(intent "WolkaraForever-$f")"
+    done
+    echo "#"
+    echo "# JIT: Built-in JIT - the app's coordinator, and the StikJIT helper extension (Duo fork)"
+    git ls-files wolkaraforever/JIT wolkaraforever/JITHelper | while read -r f; do
+        case "$f" in
+            wolkaraforever/JIT/tests/*) dst=tests/${f#wolkaraforever/JIT/tests/};;
+            # Both sides of the XPC connection compile the protocol.
+            wolkaraforever/JIT/WKJITProtocol.h)
+                echo "$f launcher/App/WKJITProtocol.h $(intent launcher/App/WKJITProtocol.h)"
+                dst=jithelper/WKJITProtocol.h;;
+            wolkaraforever/JIT/*) dst=launcher/App/${f#wolkaraforever/JIT/};;
+            *) dst=jithelper/${f#wolkaraforever/JITHelper/};;
+        esac
+        echo "$f $dst $(intent "$dst")"
     done
 } > "$out"
 

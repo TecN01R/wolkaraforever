@@ -4,6 +4,68 @@
 
 ## Unreleased
 
+- **Add-on names no longer show the game's colour codes.** A title such as
+  `|cffb48cffSpoken|r` is now listed as **Spoken**. Add-on files are not changed, so the game still
+  shows its colours.
+- **Turning the camera with a button held no longer waits for input.** While a mouse button was held,
+  or the keyboard or a panel was open, each check for new input slept about 1 ms in two run loop
+  modes. It now runs the same UIKit work and returns.
+
+- **External JIT leaves the game more memory.** The launcher reserved up to 1 GiB for the game's
+  code, and all of it counted against the app's memory limit. The reservation is now twice the code
+  size of the largest installed game, 192 MiB for the current Forever client. It stays as it was
+  when the size is unknown or an application brings libraries or a code pool of its own.
+- **Choose one WoW account and skip the game's account list.** With more than one WoW account on a
+  Battle.net login, the **Battle.net Login (Experimental)** sheet offers **WoW account**. The choice
+  goes to the game with the sign-in, as the Battle.net app does. **Ask every time** stays the default.
+
+- **Repository CI checks integrity on Apple Silicon.** Automatic checks cover repository
+  structure, documentation, PR QA summaries and source-release metadata. Product QA stays
+  local before push. Contributors can check proposed release notes and tags before publishing.
+
+- **The game starts faster with large add-ons.** The client walks every add-on file twice while
+  it starts, one call per file. The runtime now reads the add-on folder once, in bulk, and answers
+  those calls from memory until the start is over.
+- **Deep add-ons no longer stop the game from starting inside LiveContainer.** The path to the game
+  folder is much longer there, and the client cuts paths at 260 characters, so it could reopen one
+  add-on folder for ever. The game is now given a shorter path to the same folder. Ordinary
+  installs keep their path.
+- **The game uses far less of the memory iOS limits.** Entering a city could pass the limit within
+  two seconds, and iOS then closes the app without a message. Blocks of 256 KiB and more now live
+  in memory backed by a temporary file, which iOS does not count. The file takes up to 4 GB of
+  storage while the game runs; with too little free storage the game runs as before.
+- **The game stays open in the background.** iOS closes an app that is suspended with a file still
+  locked, which happened 25 seconds after switching away when the game's folder is outside the app's
+  own container. The game's locks are now released in the background and taken again on return.
+- **The game's sound comes back after something else takes it.** When another app took the audio
+  session and iOS never announced it free, the game stayed silent until a restart. Its sound now
+  returns on its own, unless another app is playing or push to talk is in use.
+- **Add-ons install through a queue, with progress on each row.** Any number of add-ons can be
+  started: two download at a time and one installs, and closing the Add-On Manager no longer loses
+  track of them. Each row shows a ring that fills as the add-on downloads and installs, stops it
+  when tapped, and offers **Retry** if it fails. **My Add-ons** lists everything in progress, with
+  **Stop All**. Stopping **Update All** now also stops the update in flight. **Browse** and
+  available updates show the download size CurseForge gives. **Backup Add-ons** and **Restore
+  Add-ons** show how far they are, and **Play** asks first while add-ons are still installing.
+
+- **Large add-ons can be installed.** A ZIP may now be 2 GiB, 4 GiB unpacked, with 100,000 files,
+  instead of 128 MiB, 512 MiB and 20,000, which voice packs exceeded. Installing first checks that
+  there is enough free storage. **Backup Add-ons** has the same limits, so every backup it writes
+  can be restored, and no longer holds the whole add-on folder in memory.
+
+- **My Add-ons no longer walks every add-on file.** Opening the tab counted each file in each
+  add-on folder on the main thread, for a number that nothing displayed. Large voice packs could
+  freeze the page. The unused count is gone.
+
+- **Import multiple add-on folders and ZIPs.** Files import records each ZIP as one package, asks before replacing existing folders, and preserves unrelated folders.
+
+- **External JIT startup restores scene-time reservation.** The launcher no longer
+  requests an arena before UIKit starts. Preparation runs after the window appears,
+  and game startup waits for it to finish. Low-address placeholders are reserved only
+  for locally mapped execution modes. External JIT now requests preparation of a
+  low-address mapping and checks every page. The reported iPad and enabler combination
+  still needs device verification. Startup continues to refuse an unusable arena.
+
 - **Small game updates no longer rescan all 51 GB.** Verification records now bind cached
   segments to each file's content identity, so a metadata-only change no longer makes unchanged
   data look new. A successful foreground readiness check is reused for 30 seconds while the app

@@ -30,6 +30,8 @@ When enabled, **Play** completes its usual readiness checks, then opens Battle.n
 
 **Stay signed in.** Open **Battle.net Login (Experimental)** in Game Settings Manager, enable experimental login, then choose **Stay signed in** in that menu and confirm. It starts off. It works the same way as any app that keeps you logged in: after you sign in once in the browser, the Battle.net sign-in is kept on this device, in a store of its own that add-on browsing never sees. From then on every **Play** asks for Face ID (or the device passcode) and attempts to reuse the session. Battle.net can still ask for authentication. If Face ID is cancelled the game does not start. If Battle.net has ended the session - it decides how long a session lasts - or does not answer within twelve seconds, the normal sign-in page appears instead. **Stop staying signed in**, **Disable experimental login** and **Clear sign-in data** each remove the kept sign-in.
 
+**WoW account.** If your Battle.net login has more than one WoW account, the same menu offers **WoW account** once the game has listed them, which it does at the first login. Choose one to skip the game's account list on every **Play** that signs you in through Battle.net, or **Ask every time**, the default, to keep choosing in the game. **Disable experimental login** and **Clear sign-in data** forget the choice.
+
 **Saving the game password.** The same feature can keep one game password on the device, so a launch on a phone does not mean typing it on a phone keyboard. While the game's own password field has the keyboard, a yellow key appears first on the keyboard's row: tapping it reads the password behind Face ID (or the device passcode), types it into that field and presses Return, and holding the key offers to forget it. The first tap offers to save one. The password is a Keychain item on this device only - it is never synchronised, never written to a log or to the game's files, and it is deleted when experimental login is turned off or **Clear sign-in data** is used. The login row says **password saved** while one is kept, and **Sign in with the saved password** in the same sheet starts the game without opening the browser; **Play** still opens Battle.net's sign-in page unless you choose that row.
 
 This feature can stop working without notice. Do not include credentials, tickets, callback URLs, or account details in reports.
@@ -48,13 +50,17 @@ In **Settings** (the gear at the top right of the home screen), choose **Arm net
 
 Open **Add-On Manager** to view recorded packages, open **Bundled** to install verified add-ons shipped with this build (currently WolkaraRoue), import a validated archive, or browse a supported provider. Each bundled add-on has its own explicit Install or Update action; opening the tab installs nothing. An optional provider key stays in the device Keychain. The app removes only add-ons it recorded as managed, and **Remove from device** asks first: it deletes that package's own files, never your other add-ons, settings or game files.
 
-When an add-on folder includes manifests for several WoW clients, the manager uses the manifest explicitly named for Forever or declaring Forever’s interface to show its title and version. It still considers every manifest when reporting compatibility.
+When an add-on folder includes manifests for several WoW clients, the manager uses the manifest explicitly named for Forever or declaring Forever’s interface to show its title and version. It still considers every manifest when reporting compatibility. Titles are shown as plain text, without the colours and icons the game may draw in them.
 
 An imported archive can hold several add-on folders: Questie's, for example, carries Questie, QuestieDB and QuestieTrace. Every folder with a manifest is installed and listed, however large the manifest is. QuestieDB keeps its database in its manifests, and the manager reads only the first 256 KiB of each one.
 
 A provider tab without a key shows one **Set up CurseForge access** row; opening it asks for the key and then loads the tab. When a key is saved, use the **⚙️** button in the Add-On Manager’s top bar to **Change CurseForge key…** or **Remove key**; removal is confirmed and leaves the key only deleted from this device's Keychain. Each installed row shows the package's name, version, author and its CurseForge thumbnail once the package records a provider identity, and one word about its update with the action that goes with it: **Update**, **Open**, **Retry**, **Link**, **Manage** or **Unavailable**. **Not checked yet** means nothing has asked the provider about that package yet; **Update** is the action that asks, and it either installs the newest file or reports that the package is current. **Update All** runs the same question for every eligible package and finishes when each one has been written, so rows settle together rather than returning to **Not checked yet**.
 
 ![Add-On Manager](screenshots/ui-addons-myaddons.jpg)
+
+You can start several installs and updates at once. **In Progress** in **My Add-ons** lists them: two download at a time, one installs, and the rest wait their turn. Tap a ring to stop that add-on, or **Stop All**. They continue when you close the page, but keep WolkaraForever open until they finish.
+
+![Add-ons in progress](screenshots/ui-addons-progress.jpg)
 
 ## Back up or recover your interface
 
@@ -101,6 +107,14 @@ press **Close WolkaraForever** immediately. On a short window, the mark and coun
 beside the message and Close button so the action stays reachable in landscape.
 During startup, the launcher brings its status and elapsed progress into view. If startup
 fails, it brings the message and diagnostics action into view, including at large text sizes.
+
+With **External JIT**, the launcher displays its window, then requests execution
+memory in the background. Game startup waits for preparation to finish. Local address reservations are deferred for External JIT
+so they do not occupy space before the enabler allocates. The launcher requests
+preparation of a low-address region and checks each page. Launch WolkaraForever
+with your JIT enabler attached.
+If the enabler cannot prepare a usable region, startup stops. Keep the logs from
+that launch when reporting the failure.
 
 **Game closed** means the game started and then exited. In an External JIT
 diagnostic, `native-return-guest-exit-nonzero` means it exited with an error code;

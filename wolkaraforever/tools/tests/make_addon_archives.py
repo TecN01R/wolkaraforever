@@ -15,26 +15,6 @@ def archive(name, entries, compression=zipfile.ZIP_DEFLATED):
 toc = b'## Interface: 16001\n## Title: WolkaraForever Fixture\n## Version: 1\nmain.lua\n'
 archive('valid', [('Fixture/', b''), ('Fixture/Fixture.toc', toc), ('Fixture/main.lua', b'-- fixture\n')])
 archive('nested', [('Wrapper/Fixture/Fixture.toc', toc)])
-
-# Shaped like the Questie bundle: an add-on beside a database add-on whose manifests are far
-# larger than the hub's 256 KiB reading window (QuestieDB keeps its data in its .toc files)
-# and none of which is named after its folder. The window ends inside a two-byte character,
-# so a reader that cut there instead of at a line end would fail UTF-8 decoding.
-def large_manifest(interface, title):
-    limit = 256 * 1024
-    line = b'## X-Data: ' + b'0' * 100 + b'\n'
-    body = f'## Interface: {interface}\n## Title: {title}\n## Author: Zoë\n## Version: 2\n'.encode()
-    while len(body) + len(line) < limit - 200:
-        body += line
-    filler = b'## X-Data: '
-    body += filler + b'0' * (limit - 1 - len(body) - len(filler)) + 'é'.encode() + b'\n'
-    assert body[limit - 1] == 0xC3 and len(body) > limit
-    return body + line * 2000
-
-archive('large-manifest', [('Fixture/Fixture.toc', toc), ('Fixture/main.lua', b'-- fixture\n'),
-                           ('FixtureDB/FixtureDB_Forever.toc', large_manifest(16001, 'Fixture Database')),
-                           ('FixtureDB/FixtureDB_Vanilla.toc', large_manifest(11508, 'Fixture Database (Vanilla)')),
-                           ('FixtureDB/data.lua', b'-- data\n')])
 for name, path in [('traversal', '../outside'), ('absolute', '/outside'), ('double', 'Fixture//file'),
                    ('dot', 'Fixture/./file'), ('colon', 'Fixture/a:b'), ('control', 'Fixture/a\nb')]:
     archive(name, [(path, b'bad')])
@@ -57,7 +37,9 @@ path.write_bytes(data)
 archive('file-directory', [('Fixture/a', b'file'), ('Fixture/a/b', b'child')])
 
 archive('oversized-file', [('Fixture/large', b'0' * (64 * 1024 * 1024 + 1))])
-archive('too-many', [(f'Fixture/{i}', b'') for i in range(20_001)])
+archive('too-many', [(f'Fixture/{i}', b'') for i in range(100_001)])
+# The shape of a voice pack: more files than the old 20,000 limit, small and already compressed.
+archive('voice-pack', [('Voice/Voice.toc', toc)] + [(f'Voice/audio/{i}.ogg', b'x') for i in range(25_000)], zipfile.ZIP_STORED)
 
 # An entry whose mode says FIFO. ZIPFoundation cannot see it as anything but an ordinary
 # file, so what must land on disk is a regular file with the entry's bytes in it - never a
@@ -95,3 +77,8 @@ pad = (256 * 1024 - 1 - len(utf8_head)) % 2
 utf8_toc = utf8_head + b'x' * pad + '\u00e9'.encode() * 200_000 + b'\n'
 assert utf8_toc[256 * 1024 - 1] == 0xC3, 'the head must end on the first byte of a two-byte character'
 archive('big-toc-utf8', [('Utf8Data/Utf8Data.toc', utf8_toc)])
+
+archive('multi', [('Guide/Guide.toc', toc), ('Guide/old.lua', b'old'),
+                  ('GuideData/GuideData.toc', toc), ('GuideData/data.lua', b'data')])
+archive('multi-next', [('Guide/Guide.toc', toc), ('Guide/new.lua', b'new'),
+                       ('GuideExtra/GuideExtra.toc', toc)])

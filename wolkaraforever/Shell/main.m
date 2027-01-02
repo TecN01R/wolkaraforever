@@ -8,7 +8,9 @@
 // SFSpeechRecognizer, because the speech permission is asked for here beside the microphone:
 // iPadOS lists a privacy row in Settings only after the app has asked for it once.
 #import <Speech/Speech.h>
+#import "ShortGamePath.h"
 #import "AppLibrary.h"
+#import "CodeSize.h"
 #import "Diagnostics.h"
 #import "DiagnosticsViewController.h"
 #import "ExecutionMode.h"
@@ -33,6 +35,7 @@
 #import "../WoW/BatterySaverPolicy.h"
 #import "LaunchProgressView.h"
 #import "NativeGuest.h"
+#import "NativeCodeMemory.h"
 #import "SignedFileProbe.h"
 #import "StartupActivity.h"
 #import "WolkaraForeverConfig.h"
@@ -130,6 +133,10 @@ static NSString *const AKChatComposerEnabledDefaultsKey = @"AKChatComposerEnable
 @property(nonatomic) BOOL jitNetworkWasOnline;
 @property(nonatomic) BOOL jitNetworkWasWifi;
 @property(nonatomic,copy,nullable) NSString *jitNetworkLogged;
+// The debugger can take time to prepare each page. Do not start a guest while
+// the background reservation owns the debugger exchange.
+@property(nonatomic) BOOL externalJITReservationInProgress;
+@property(nonatomic) BOOL startGuestAfterJITReservation;
 // A plain launch (library shown, no development arguments): a game that
 // closes cleanly ends the process so the next tap starts another app.
 @property(nonatomic) BOOL uiSession;
@@ -198,8 +205,6 @@ static void PrepareLocalSigningFolder(void) {
     [NSFileManager.defaultManager createDirectoryAtPath:TKLocalSigningContainerPath(NSHomeDirectory()).stringByDeletingLastPathComponent
         withIntermediateDirectories:YES attributes:nil error:NULL];
 }
-// JIT enabled from outside, or an arena its enabler left.
-static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_arena_reserved(); }
 // Ask the attached enabler for the arena, keeping the exchange: the guest's log does not exist
 // yet, so nothing else records what was asked for and what came back. Any thread.
 static bool ReserveArenaLogged(void) {
@@ -332,14 +337,59 @@ static NSString *TKModeUnavailableText(TKExecutionMode mode) {
     (void)scene;
     return UISceneWindowingControlStyle.minimalStyle;
 }
-// An enabler attaches only briefly: take its arena now.
-- (void)reserveExecutableMemory {
-    // External JIT only: any other debugger stops at the request. Built-in JIT reserves
-    // from its own thread while its helper is attached; this path stays out of its way.
-    if(self.executionMode!=TKExecutionModeExternalJIT || !TKExecutionModeAvailable(self.executionMode,NULL) ||
-       ng_arena_reserved() || !hd_debugger_attached() || !CanStartApps() || WKBuiltInJITInProgress()) return;
+// Called on a background queue after UIKit has started.
+static void ReserveExternalJITArena(void) {
+    if (ng_arena_reserved() || !hd_debugger_attached() || !CanStartApps()) return;
     bool reserved=ReserveArenaLogged();
     WKLog("jit",@"an arena was %s at launch",reserved?"reserved":"not reserved");
+}
+// What the installed games need, twice over, so that one installed or updated later in this
+// session still fits. 0, for the usual size, when that is not known: other applications may
+// bring libraries or a code pool of their own.
+- (size_t)executableMemoryForInstalledGames {
+    uint64_t largest=0;
+    for (TKApp *app in self.library.apps) {
+        NSString *path=[self.library executablePathForApp:app error:nil];
+        uint64_t size=path ? tk_code_size(path.fileSystemRepresentation) : 0;
+        if (!size || ![app.profile hasPrefix:@"wow"] || app.codePool || app.libraries.count) return 0;
+        if (size>largest) largest=size;
+    }
+    const uint64_t step=16u*1024u*1024u;
+    if (!largest || largest>1024u*1024u*1024u) return 0;
+    return (size_t)((largest*2+step-1)/step*step);
+}
+// Tell the runtime how much to ask for, whichever enabler answers; the text is for the log.
+- (NSString *)chooseArenaRequest {
+    size_t request=[self executableMemoryForInstalledGames];
+    ng_set_arena_request(request);
+    return request ? [NSString stringWithFormat:@"%zu MiB for the installed games",request>>20] : @"the usual size";
+}
+// One debugger exchange at a time: Built-in JIT's, or the one with an outside enabler.
+- (BOOL)jitExchangeInProgress { return self.builtInJIT || self.externalJITReservationInProgress; }
+- (void)reserveExecutableMemory {
+    // Built-in JIT reserves from its own thread while its helper is attached: stay out of its way.
+    if (self.jitExchangeInProgress || WKBuiltInJITInProgress() || self.sessionUsed ||
+        self.executionMode!=TKExecutionModeExternalJIT ||
+        !TKExecutionModeAvailable(self.executionMode,NULL) ||
+        ng_arena_reserved() || !hd_debugger_attached() || !CanStartApps()) return;
+    self.externalJITReservationInProgress=YES;
+    WKLog("jit", @"preparing the External JIT arena in the background: %@",[self chooseArenaRequest]);
+    // Allow the scene to display its window before the debugger exchange.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),
+                   dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        ReserveExternalJITArena();
+        dispatch_async(dispatch_get_main_queue(),^{
+            self.externalJITReservationInProgress=NO;
+            if (self.startGuestAfterJITReservation) {
+                self.startGuestAfterJITReservation=NO;
+                [self performSelector:@selector(startGuest) withObject:nil afterDelay:0];
+                return;
+            }
+            // The outside enabler left nothing: Built-in JIT was held back until now.
+            if (!ng_arena_reserved()) [self prepareBuiltInJITQuietly];
+            [self updateJITGuide];
+        });
+    });
 }
 // The touch adapter posts this when it has created the game's own text view. That view
 // is the only thing dictation will type into, so it is registered here - where both the
@@ -749,6 +799,9 @@ static NSString *AKAudioStateDescription(void) {
             [NSBundle.mainBundle objectForInfoDictionaryKey:TKExecutionModePreselectionKey],&source);
     else { self.executionMode=TKExecutionModeNone;source=saveProblem; }
     self.executionModeSource=source;
+    // A mode selected after main (or while debugging) still needs the local ranges.
+    if (self.executionMode==TKExecutionModeLocalSigning || self.executionMode==TKExecutionModeDeveloperService)
+        nc_reserve_low_ranges();
     WKLog("host", @"execution mode=%s source=%@", ModeIdentifier(self.executionMode), source ?: @"none");
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(receivedMemoryWarning:)
         name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
@@ -765,7 +818,6 @@ static NSString *AKAudioStateDescription(void) {
         return;
     }
 #endif
-    [self reserveExecutableMemory];
     self.library = OpenLibrary();
 #if TOLKARA_INTEGRATED_AUTH
     (void)[TKEnrollmentImport prepare];
@@ -820,6 +872,7 @@ static NSString *AKAudioStateDescription(void) {
         self.navigation=[[UINavigationController alloc] initWithRootViewController:self.wowController];
         self.window.rootViewController=self.navigation;
         [self.window makeKeyAndVisible];
+        [self reserveExecutableMemory];
         if (previewAddons) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6*NSEC_PER_SEC)),
                                           dispatch_get_main_queue(), ^{ [weakSelf.wowController previewAddonBrowser]; });
         WKLog("ui", @"home: the launcher is up (mode=%s source=%@)",
@@ -834,6 +887,7 @@ static NSString *AKAudioStateDescription(void) {
     UIApplication.sharedApplication.idleTimerDisabled=YES;
     self.status.text = @"Preparing original guest executable…";
     [self.window makeKeyAndVisible];
+    [self reserveExecutableMemory];
     // Timer callout, not dispatch_async: the guest never returns from main(), and a
     // main-queue block that never returns would wedge the main dispatch queue.
     [self performSelector:@selector(startGuest) withObject:nil afterDelay:0];
@@ -913,7 +967,7 @@ static NSString *AKAudioStateDescription(void) {
         (void)action;
         [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WoWInstallRequested.wowf"];
         [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WoWRepairRequested.wowf"];
-        WKLog(@"wow", @"user accepted repair after guest reported damaged installation");
+        WKLog("wow", @"user accepted repair after guest reported damaged installation");
         exit(0);
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:WKLocalized(@"home.action.close") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
@@ -966,6 +1020,10 @@ static NSString *AKAudioStateDescription(void) {
 }
 - (void)libraryViewController:(TKLibraryViewController *)controller startApp:(TKApp *)app {
     (void)controller;
+    if (self.externalJITReservationInProgress) {
+        [self alert:WKLocalized(@"shell.jit.title") message:WKLocalized(@"shell.preparingToRun")];
+        return;
+    }
     if (!CanStartApps()) {
         // A build with no compatibility libraries at all checks the loader only.
         [self libraryViewController:controller checkApp:app];
@@ -1238,10 +1296,11 @@ static NSString *AKAudioStateDescription(void) {
 // lasts for the session, so JIT can be acquired while LocalDevVPN works (on cellular only in
 // Airplane Mode) and the launcher can go online afterwards for its update check and Play.
 - (void)startBuiltInJIT {
-    if(self.builtInJIT) return;
+    if(self.jitExchangeInProgress) return;
     self.builtInJITLastAttempt=NSProcessInfo.processInfo.systemUptime;
     self.builtInJITStage=nil;
     self.builtInJIT=[WKBuiltInJIT new];
+    WKLog("jit",@"built-in: asking for %@",[self chooseArenaRequest]);
     __weak AKHostSceneDelegate *weakSelf=self;
     [self.builtInJIT acquireWithReserve:^BOOL{
         return ReserveArenaLogged();
@@ -1269,7 +1328,7 @@ static NSString *AKAudioStateDescription(void) {
     void (^next)(void)=^{
         AKHostSceneDelegate *strongSelf=weakSelf;
         if(!strongSelf) return;
-        if(failure || !PreparedFromOutside()) {
+        if(failure || !ng_arena_reserved()) {
             [strongSelf alert:@"JIT Not Enabled" message:failure ?: @"No executable memory was prepared."];
             return;
         }
@@ -1281,7 +1340,7 @@ static NSString *AKAudioStateDescription(void) {
 }
 // Foreground: prepare JIT before Play is pressed, silently. Spaced out, never while a game runs.
 - (void)prepareBuiltInJITQuietly {
-    if(self.executionMode!=TKExecutionModeExternalJIT || PreparedFromOutside() || self.builtInJIT ||
+    if(self.executionMode!=TKExecutionModeExternalJIT || ng_arena_reserved() || self.jitExchangeInProgress ||
        self.sessionUsed || !CanStartApps() || WKBuiltInJITUnavailableReason()) return;
     if(self.builtInJITLastAttempt>0 && NSProcessInfo.processInfo.systemUptime-self.builtInJITLastAttempt<20) return;
     WKLog("jit",@"built-in: preparing JIT ahead of Play");
@@ -1310,7 +1369,7 @@ static NSString *AKAudioStateDescription(void) {
     BOOL joinedWifi=network.wifi && !self.jitNetworkWasWifi;
     self.jitNetworkWasOnline=online;
     self.jitNetworkWasWifi=network.wifi;
-    if(joinedWifi && !PreparedFromOutside() && !self.builtInJIT && !self.sessionUsed &&
+    if(joinedWifi && !ng_arena_reserved() && !self.jitExchangeInProgress && !self.sessionUsed &&
        self.executionMode==TKExecutionModeExternalJIT && CanStartApps() && !WKBuiltInJITUnavailableReason()) {
         WKLog("jit",@"built-in: Wi-Fi joined; preparing JIT");
         [self startBuiltInJIT];
@@ -1319,7 +1378,7 @@ static NSString *AKAudioStateDescription(void) {
 }
 - (void)updateJITGuide {
     WKJITNetworkMonitor *network=self.jitNetwork;
-    BOOL ready=PreparedFromOutside();
+    BOOL ready=ng_arena_reserved();
     WKJITGuideStep step=WKJITGuideStepNone;
     if(network.known && self.executionMode==TKExecutionModeExternalJIT && !self.sessionUsed && CanStartApps() &&
        !WKBuiltInJITUnavailableReason() && !self.builtInJITPendingApp)
@@ -1385,7 +1444,7 @@ static NSString *AKAudioStateDescription(void) {
 }
 // In Airplane Mode with LocalDevVPN up, keep trying (a few seconds apart) until JIT is ready.
 - (void)updateJITGuideAttempt {
-    if(!WKJITGuideStepWantsAttempt(self.jitGuideStep) || self.builtInJIT || PreparedFromOutside()) return;
+    if(!WKJITGuideStepWantsAttempt(self.jitGuideStep) || self.jitExchangeInProgress || ng_arena_reserved()) return;
     if(self.builtInJITLastAttempt>0 && NSProcessInfo.processInfo.systemUptime-self.builtInJITLastAttempt<4) return;
     WKLog("jit",@"built-in: preparing JIT offline (%@)",self.jitNetwork.vpnDescription);
     [self startBuiltInJIT];
@@ -1420,7 +1479,7 @@ static NSString *AKAudioStateDescription(void) {
         return;
     }
     // Opened without JIT: enable it with the bundled helper, then start this app again.
-    if(!PreparedFromOutside()) {
+    if(!ng_arena_reserved()) {
         [self acquireBuiltInJITThenLaunch:app];
         return;
     }
@@ -1743,6 +1802,11 @@ static void EndClosingProcess(void) {
 - (void)runNativeGame:(BOOL)fullStartup app:(TKApp *)app container:(NSString *)container {
     NSArray<NSString *> *arguments=NSProcessInfo.processInfo.arguments;
     BOOL externalJIT = !container && self.executionMode==TKExecutionModeExternalJIT;
+    if (externalJIT && (self.externalJITReservationInProgress || !ng_arena_reserved())) {
+        [self refuseNativeGame:WKLocalized(@"shell.jit.message")];
+        [self showStartStopped];
+        return;
+    }
     WKHostLifetimeDiagnosticsBegin(self.executionModeSource);
     WKHostLifetimeDiagnosticsCheckpoint(@"native-startup-entered");
     WKHostLifetimeDiagnosticsMemory(@"native-startup-entered");
@@ -1787,6 +1851,15 @@ static void EndClosingProcess(void) {
     [self startStartupActivityInFolder:directory];
     if (chdir(directory.fileSystemRepresentation)) fprintf(log,"[host] app working directory failed: %s\n",strerror(errno));
     else fprintf(log,"[host] app working directory=%s\n",directory.fileSystemRepresentation);
+    // The game is told the shorter of two names for that same folder; everything the host itself
+    // reads keeps the plain one. See ShortGamePath.h.
+    NSString *note=nil, *presented=TKShortGameDirectory(directory,&note);
+    fprintf(log,"[host] game folder path is %lu long: %s\n",(unsigned long)directory.length,note.UTF8String ?: "-");
+    if (![presented isEqual:directory] && [path hasPrefix:[directory stringByAppendingString:@"/"]]) {
+        path=[presented stringByAppendingString:[path substringFromIndex:directory.length]];
+        TKPresentGameDirectory(presented);
+        fprintf(log,"[host] presented to the game as %s\n",presented.fileSystemRepresentation);
+    }
     // iPad touch only: TouchPlay's button list, read once for this game from the game folder (the
     // working directory just entered). Without it the game still plays, with plain 1.0.8 taps, and
     // the player is told once how to get the buttons. The guest's own copy of the reader reads the
@@ -1902,14 +1975,14 @@ static void EndClosingProcess(void) {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"WolkaraForever.GuestAlert.Last"];
     if(fullStartup && guestDamage.length) {
         fprintf(log,"[host] guest reported damaged installation; offering launcher repair\n"); fflush(log);
-        WKLog(@"wow", @"guest-error class=damaged-installation message=%@",guestDamage);
+        WKLog("wow", @"guest-error class=damaged-installation message=%@",guestDamage);
         self.status.text=WKLocalized(@"shell.repairRequired.status");
         [self showStartStopped];
         [self presentDamagedInstallationRecovery:guestDamage];
         return;
     }
     if(fullStartup && guestAlert.length) {
-        WKLog(@"wow", @"guest-error class=guest-alert message=%@",guestAlert);
+        WKLog("wow", @"guest-error class=guest-alert message=%@",guestAlert);
     }
     // The outcome as the host saw it (tools/run.sh requires "returned").
     fprintf(log,"[host] native %s %s\n",fullStartup?"startup":"first initializer",ok?"returned":"stopped"); fflush(log);
@@ -1936,6 +2009,10 @@ static void EndClosingProcess(void) {
 #pragma mark Development runs (launch arguments)
 
 - (void)startGuest {
+    if (self.externalJITReservationInProgress) {
+        self.startGuestAfterJITReservation=YES;
+        return;
+    }
     NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
     if([arguments containsObject:@"--local-shader-probe"]) {
         self.status.text=@"Testing the local shader compiler…";
@@ -2235,6 +2312,17 @@ int main(int argc, char *argv[]) {
     // setting asks for a string.
     WKLocalizationSetLogger(WKLanguageLogSink);
     @autoreleasepool {
+        // Preserve early low ranges for locally mapped routes only. An attached
+        // enabler must see the untouched address map and must not be queried here.
+        if (!hd_debugger_attached()) {
+            NSArray<NSString *> *arguments=NSProcessInfo.processInfo.arguments;
+            if (![arguments containsObject:TKExecutionModeSaveArgument]) {
+                TKExecutionMode mode=TKWolkaraForeverExecutionMode(arguments,NSUserDefaults.standardUserDefaults,
+                    [NSBundle.mainBundle objectForInfoDictionaryKey:TKExecutionModePreselectionKey],NULL);
+                if (mode==TKExecutionModeLocalSigning || mode==TKExecutionModeDeveloperService)
+                    nc_reserve_low_ranges();
+            }
+        }
         [TKBattleNetSession beginProcess];
         // The saved game password, which belongs to the experimental Battle.net login: it answers
         // the keyboard's requests from here on and tells it whether the key may be offered.

@@ -9,6 +9,26 @@ a [release](https://github.com/TecN01R/wolkaraforever/releases) named `duo-<date
 Unofficial and unsupported: only tested on one iPhone Duo, with no claims about effectiveness or
 correctness.
 
+## 2027-01-02
+
+### Upstream sync
+
+- **16 upstream commits merged** (to `90681f6`, upstream 1.3.5): External JIT memory prepared in the
+  background and only as large as the game needs, add-on installs through a queue with progress on each
+  row, ZIPs with several add-on folders, ZIPs as large as a voice pack, no freeze in **My Add-ons**, the
+  sound back after another app took it, file locks let go in the background, large blocks kept in memory
+  backed by a file, and one remembered WoW account for the Battle.net login.
+- **Built-in JIT uses upstream's new startup.** The app now picks a place for the memory itself and the
+  JIT helper prepares it there, in the size the installed game needs. The bundled StikJIT 2.0.1 script
+  accepts such a request.
+- **Removed, as upstream now has its own version:** patch 0907 (low memory released before the helper is
+  asked) and the fork's reader for large add-on manifests.
+- Three log calls (upstream's) passed the wrong kind of text to the log function. Building on Linux
+  stopped at them; they are corrected.
+- Tried on the Duo in a build with further changes: JIT was ready 2.2 s after the app opened (3.1 s
+  before), with 192 MiB prepared instead of 1 GiB, and the game started on it. The add-on and sound
+  changes are not yet tried there.
+
 ## 2026-12-27
 
 ### Fixed

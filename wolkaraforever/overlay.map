@@ -14,6 +14,7 @@ wolkaraforever/Shell/Assets.xcassets/WolkaraForever.appiconset/WolkaraForever-de
 wolkaraforever/Shell/Assets.xcassets/WolkaraForever.appiconset/WolkaraForever-tinted.png launcher/Assets.xcassets/WolkaraForever.appiconset/WolkaraForever-tinted.png add
 wolkaraforever/Shell/Assets.xcassets/WolkaraForeverLogo.imageset/Contents.json launcher/Assets.xcassets/WolkaraForeverLogo.imageset/Contents.json add
 wolkaraforever/Shell/Assets.xcassets/WolkaraForeverLogo.imageset/WolkaraForeverLogo.png launcher/Assets.xcassets/WolkaraForeverLogo.imageset/WolkaraForeverLogo.png add
+wolkaraforever/Shell/CodeSize.h launcher/App/CodeSize.h add
 wolkaraforever/Shell/ExecutionMode.h launcher/App/ExecutionMode.h replace
 wolkaraforever/Shell/ExecutionMode.m launcher/App/ExecutionMode.m replace
 wolkaraforever/Shell/ExternalJITDiagnostics.h launcher/App/ExternalJITDiagnostics.h add
@@ -66,6 +67,8 @@ wolkaraforever/WoW/AddonDiagnosticsViewController.h launcher/WoW/AddonDiagnostic
 wolkaraforever/WoW/AddonDiagnosticsViewController.m launcher/WoW/AddonDiagnosticsViewController.m add
 wolkaraforever/WoW/AddonHubLog.h launcher/WoW/AddonHubLog.h add
 wolkaraforever/WoW/AddonHubLog.m launcher/WoW/AddonHubLog.m add
+wolkaraforever/WoW/AddonInstallQueue.h launcher/WoW/AddonInstallQueue.h add
+wolkaraforever/WoW/AddonInstallQueue.m launcher/WoW/AddonInstallQueue.m add
 wolkaraforever/WoW/AddonManager.h launcher/WoW/AddonManager.h add
 wolkaraforever/WoW/AddonManager.m launcher/WoW/AddonManager.m add
 wolkaraforever/WoW/AddonPackage.swift launcher/WoW/AddonPackage.swift add
@@ -109,6 +112,7 @@ wolkaraforever/WoW/tests/addon_hub_live.m tests/addon_hub_live.m add
 wolkaraforever/WoW/tests/addon_hub_live_main.m tests/addon_hub_live_main.m add
 wolkaraforever/WoW/tests/test_addon_archive.swift tests/test_addon_archive.swift add
 wolkaraforever/WoW/tests/test_addon_import.m tests/test_addon_import.m add
+wolkaraforever/WoW/tests/test_addon_install_queue.m tests/test_addon_install_queue.m add
 wolkaraforever/WoW/tests/test_addon_package.swift tests/test_addon_package.swift add
 wolkaraforever/WoW/tests/test_addon_resolver.m tests/test_addon_resolver.m add
 wolkaraforever/WoW/tests/test_battlenet_saved_password.m tests/test_battlenet_saved_password.m add
@@ -117,6 +121,7 @@ wolkaraforever/WoW/tests/test_curseforge.m tests/test_curseforge.m add
 wolkaraforever/WoW/tests/test_device_profile.m tests/test_device_profile.m add
 wolkaraforever/WoW/tests/test_forever_config.m tests/test_forever_config.m add
 wolkaraforever/WoW/tests/test_forever_ui_archive.swift tests/test_forever_ui_archive.swift add
+wolkaraforever/WoW/tests/test_real_addon_import.m tests/test_real_addon_import.m add
 wolkaraforever/WoW/tests/test_wow_client.m tests/test_wow_client.m add
 wolkaraforever/WoW/tests/test_wow_download_status.m tests/test_wow_download_status.m add
 wolkaraforever/WoW/tests/test_wow_installation.m tests/test_wow_installation.m add
@@ -291,6 +296,26 @@ wolkaraforever/NetworkHealth/NetworkHealth.h runtime/NetworkHealth.h add
 wolkaraforever/NetworkHealth/NetworkHealth.m runtime/NetworkHealth.m add
 wolkaraforever/NetworkHealth/tests/test_network_health.m tests/test_network_health.m add
 #
+# AddonIndex: the add-on folder, read once for the game's start
+wolkaraforever/AddonIndex/AddonIndex.c runtime/AddonIndex.c add
+wolkaraforever/AddonIndex/AddonIndex.h runtime/AddonIndex.h add
+wolkaraforever/AddonIndex/tests/test_addon_index.c tests/test_addon_index.c add
+#
+# GamePath: a shorter name for a game folder that lies too deep
+wolkaraforever/GamePath/ShortGamePath.h runtime/ShortGamePath.h add
+wolkaraforever/GamePath/ShortGamePath.m runtime/ShortGamePath.m add
+wolkaraforever/GamePath/tests/test_short_game_path.m tests/test_short_game_path.m add
+#
+# LargeBlocks: the game's large blocks, in memory backed by a file
+wolkaraforever/LargeBlocks/LargeBlocks.c runtime/LargeBlocks.c add
+wolkaraforever/LargeBlocks/LargeBlocks.h runtime/LargeBlocks.h add
+wolkaraforever/LargeBlocks/tests/test_large_blocks.c tests/test_large_blocks.c add
+#
+# BackgroundLocks: the game's file locks, let go in the background
+wolkaraforever/BackgroundLocks/BackgroundLocks.c runtime/BackgroundLocks.c add
+wolkaraforever/BackgroundLocks/BackgroundLocks.h runtime/BackgroundLocks.h add
+wolkaraforever/BackgroundLocks/tests/test_background_locks.c tests/test_background_locks.c add
+#
 # Input: any button, on any controller, in one stream (diagnostic)
 wolkaraforever/Input/ControllerCommandIngress.h launcher/Input/ControllerCommandIngress.h add
 wolkaraforever/Input/ControllerCommandIngress.m launcher/Input/ControllerCommandIngress.m add
@@ -315,6 +340,7 @@ wolkaraforever/CoreAudio/AKAudioModel.h translation/AKSupport/AKAudioModel.h add
 wolkaraforever/CoreAudio/AKAudioModel.h launcher/WoW/AKAudioModel.h add
 wolkaraforever/CoreAudio/tests/test_audio_hardware.m tests/test_audio_hardware.m replace
 wolkaraforever/CoreAudio/tests/test_audio_tone.m tests/test_audio_tone.m add
+wolkaraforever/CoreAudio/tests/test_sound_comes_back.m tests/test_sound_comes_back.m add
 #
 # Addons: the bundled Interface mobile add-on package - one versioned ZIP of the
 # reviewed Lua in addons/WolkaraRoue, and the manifest that binds it to its release
@@ -334,16 +360,16 @@ NOTICE.md WolkaraForever-NOTICE.md add
 # JIT: Built-in JIT - the app's coordinator, and the StikJIT helper extension (Duo fork)
 wolkaraforever/JIT/WKBuiltInJIT.h launcher/App/WKBuiltInJIT.h add
 wolkaraforever/JIT/WKBuiltInJIT.m launcher/App/WKBuiltInJIT.m add
-wolkaraforever/JIT/WKJITProtocol.h launcher/App/WKJITProtocol.h add
 wolkaraforever/JIT/WKJITNetworkGuide.h launcher/App/WKJITNetworkGuide.h add
 wolkaraforever/JIT/WKJITNetworkGuide.m launcher/App/WKJITNetworkGuide.m add
 wolkaraforever/JIT/WKJITNetworkMonitor.h launcher/App/WKJITNetworkMonitor.h add
 wolkaraforever/JIT/WKJITNetworkMonitor.m launcher/App/WKJITNetworkMonitor.m add
-wolkaraforever/JIT/tests/test_jit_network_guide.m tests/test_jit_network_guide.m add
+wolkaraforever/JIT/WKJITProtocol.h launcher/App/WKJITProtocol.h add
 wolkaraforever/JIT/WKJITProtocol.h jithelper/WKJITProtocol.h add
+wolkaraforever/JIT/tests/test_jit_network_guide.m tests/test_jit_network_guide.m add
 wolkaraforever/JITHelper/Info.plist jithelper/Info.plist add
-wolkaraforever/JITHelper/main.m jithelper/main.m add
-wolkaraforever/JITHelper/WKJITHelper-Bridging.h jithelper/WKJITHelper-Bridging.h add
-wolkaraforever/JITHelper/WKJITWorker.swift jithelper/WKJITWorker.swift add
 wolkaraforever/JITHelper/StikJIT-LICENSE.txt jithelper/StikJIT-LICENSE.txt add
 wolkaraforever/JITHelper/StikJIT-NOTICE.txt jithelper/StikJIT-NOTICE.txt add
+wolkaraforever/JITHelper/WKJITHelper-Bridging.h jithelper/WKJITHelper-Bridging.h add
+wolkaraforever/JITHelper/WKJITWorker.swift jithelper/WKJITWorker.swift add
+wolkaraforever/JITHelper/main.m jithelper/main.m add

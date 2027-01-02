@@ -1,3 +1,6 @@
+@_silgen_name("TestRealReleaseImport")
+func testRealReleaseImport(_ assets: UnsafePointer<CChar>, _ expected: UnsafePointer<CChar>, _ temporary: UnsafePointer<CChar>) -> Int32
+
 import Foundation
 
 @_silgen_name("TestRealAddonImport")
@@ -34,6 +37,22 @@ struct ArchiveTests {
             checks += 1
             if !value { fputs("FAIL: \(message)\n", stderr); exit(1) }
         }
+        if CommandLine.arguments.count > 3 {
+            let assets = CommandLine.arguments[3]
+            var error: NSError?
+            let expected = work.appendingPathComponent("real-reference")
+            guard TKAddonArchive.extract(archiveURL: URL(fileURLWithPath: assets).appendingPathComponent("AdiBags-v1.10.29.zip"), to: expected, error: &error) else {
+                fatalError("Reference extraction failed: \(String(describing: error))")
+            }
+            let result = assets.withCString { input in
+                expected.path.withCString { reference in
+                    work.appendingPathComponent("real-install").path.withCString { temporary in
+                        testRealReleaseImport(input, reference, temporary)
+                    }
+                }
+            }
+            check(result == 0, "real release import lifecycle")
+        }
         let extracted = ["valid", "nested", "special-file"]
         let tocPath = ["valid": "Fixture/Fixture.toc", "nested": "Wrapper/Fixture/Fixture.toc", "special-file": "Fixture/Fixture.toc"]
         for name in ["valid", "nested", "special-file", "traversal", "absolute", "double", "dot", "colon", "control", "case", "unicode", "symlink", "corrupt", "invalid", "file-directory", "oversized-file", "too-many", "lying-size"] {
@@ -61,6 +80,31 @@ struct ArchiveTests {
         check(!TKAddonArchive.extract(archiveURL: root.appendingPathComponent("lying-size.zip"), to: lyingDestination, error: &lying), "a lying size header is refused")
         check(lying?.localizedDescription.contains("expands past") == true, "because it expands past what it declares, got: \(String(describing: lying))")
         check(!FileManager.default.fileExists(atPath: lyingDestination.path), "and nothing of it was written")
+        // A voice pack holds more files than an ordinary add-on, and its progress reaches the
+        // caller through the thread's current progress.
+        let install = Progress.discreteProgress(totalUnitCount: 100)
+        var seen: [Double] = []
+        let watch = install.observe(\.fractionCompleted) { progress, _ in seen.append(progress.fractionCompleted) }
+        install.becomeCurrent(withPendingUnitCount: 100)
+        var voiceError: NSError?
+        let voice = work.appendingPathComponent("voice-pack")
+        check(TKAddonArchive.extract(archiveURL: root.appendingPathComponent("voice-pack.zip"), to: voice, error: &voiceError), "a 25,000-file pack extracts, got: \(String(describing: voiceError))")
+        check(try FileManager.default.contentsOfDirectory(atPath: voice.appendingPathComponent("Voice/audio").path).count == 25_000, "with every file")
+        install.resignCurrent()
+        watch.invalidate()
+        check(seen.count > 100 && zip(seen, seen.dropFirst()).allSatisfy { $0 <= $1 + 1e-9 }, "progress only moves forward")
+        check(abs(install.fractionCompleted - 1) < 1e-6, "and ends complete")
+        // Stopped while files are being written: nothing of it stays.
+        let stopping = Progress.discreteProgress(totalUnitCount: 1)
+        let stopper = stopping.observe(\.fractionCompleted) { progress, _ in if progress.fractionCompleted > 0.75 { progress.cancel() } }
+        stopping.becomeCurrent(withPendingUnitCount: 1)
+        var stopError: NSError?
+        let stopped = work.appendingPathComponent("stopped-pack")
+        check(!TKAddonArchive.extract(archiveURL: root.appendingPathComponent("voice-pack.zip"), to: stopped, error: &stopError), "a stopped extraction does not succeed")
+        stopping.resignCurrent()
+        stopper.invalidate()
+        check(stopError?.domain == NSCocoaErrorDomain && stopError?.code == NSUserCancelledError, "it says that it was stopped")
+        check(!FileManager.default.fileExists(atPath: stopped.path), "and leaves nothing behind")
         // A caller's existing directory must never be removed on extraction failure.
         let existing = work.appendingPathComponent("existing")
         try FileManager.default.createDirectory(at: existing, withIntermediateDirectories: true)

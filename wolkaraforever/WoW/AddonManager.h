@@ -1,21 +1,9 @@
 #import <UIKit/UIKit.h>
 #import "AddonStore.h"
 #import "AddonUpdateResolver.h"
+#import "AddonInstallQueue.h"
 
 NS_ASSUME_NONNULL_BEGIN
-
-// A data-only description of one user-supplied add-on folder. The launcher
-// never interprets or modifies the add-on's Lua or game files.
-@interface TKWoWAddon : NSObject
-@property(nonatomic, readonly, copy) NSString *folder;
-@property(nonatomic, readonly, copy) NSString *title;
-@property(nonatomic, readonly, copy, nullable) NSString *version;
-@property(nonatomic, readonly) NSUInteger fileCount;
-@end
-
-// Lists direct child folders of Interface/AddOns. Invalid or unreadable
-// folders are skipped so a damaged add-on cannot prevent the manager opening.
-NSArray<TKWoWAddon *> *TKWoWAddonsAtDirectory(NSString *directory);
 
 // What a browser row's own action is doing. Part of the row's public contract, because a
 // caller (and the fixture) has to be able to say "this project is already installed" without
@@ -139,7 +127,7 @@ typedef NS_ENUM(NSInteger, TKAddonUpdateState) {
                                             title:(NSString *)title
                                              verb:(NSString *)verb;
 // A provider failure as a person sees it: the reason, and one acknowledgement.
-- (UIAlertController *)providerErrorAlert:(NSError *)error;
+- (UIAlertController *)failedJobSheet:(TKAddonInstallJob *)job;
 @end
 
 // The whole add-on folder, as one ZIP and back again.

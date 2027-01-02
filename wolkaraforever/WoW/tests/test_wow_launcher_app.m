@@ -37,6 +37,7 @@
 @interface TKWoWAddonManagerViewController (AddonHubProbe)
 - (NSArray<NSDictionary *> *)myAddOnSections;
 - (void)startRowActionForRecord:(TKAddonRecord *)record;
+- (void)reloadAddons;
 @end
 #import "wow_installation_fixture.h"
 
@@ -376,12 +377,6 @@ static void TestAddons(void) {
     WriteFile([addons stringByAppendingPathComponent:@"stray.txt"], @"not a folder\n");
     WriteFile([addons stringByAppendingPathComponent:@".hidden/Hidden.toc"], @"## Title: Hidden\n");
 
-    NSArray<TKWoWAddon *> *found = TKWoWAddonsAtDirectory(addons);
-    assert(found.count == 1);
-    assert([found[0].title isEqualToString:@"My Addon"]);
-    assert([found[0].version isEqualToString:@"1.2.3"]);
-    assert(found[0].fileCount == 2);   // the .toc and the .lua, and not the directory itself
-
     // --- the store: import, keep a manifest, refuse a duplicate
     // The version AddonManager.m builds the store with. It is a constant inside that file,
     // so the fixture names it here rather than reaching into it.
@@ -390,6 +385,8 @@ static void TestAddons(void) {
                                                             gameVersion:@"1.60.1"];
     [store reload];
     assert(store.records.count == 1);
+    assert([store.records[0].name isEqualToString:@"My Addon"]);
+    assert([store.records[0].version isEqualToString:@"1.2.3"]);
     assert([store.records[0].source isEqualToString:@"Existing"]);
     assert(!store.records[0].managed);   // found in the folder, not imported by us
     assert(store.records[0].pinned == NO);
@@ -517,7 +514,7 @@ static void TestAddons(void) {
 @interface UITableViewCell (TKAddonInstalledCellProbe)
 - (void)configureWithRecord:(TKAddonRecord *)record selected:(BOOL)selected
                  selectable:(BOOL)selectable state:(TKAddonUpdateState)state
-                     detail:(NSString *)detail
+                     detail:(NSString *)detail size:(NSString *)size
                        logo:(NSString *)logoURLString;
 @end
 
@@ -610,7 +607,7 @@ static void TestAddonHub(void) {
     assert([files createDirectoryAtPath:addons withIntermediateDirectories:YES attributes:nil error:NULL]);
     NSArray<NSArray<NSString *> *> *fixtures = @[
         @[@"FromApi", @"From API"], @[@"FromBrowser", @"From Browser"],
-        @[@"FromFiles", @"From Files"], @[@"FoundOnDisk", @"Found On Disk"],
+        @[@"FromFiles", @"From Files"], @[@"FoundOnDisk", @"|cffb48cffFound|r On Disk"],
     ];
     for (NSArray<NSString *> *pair in fixtures) {
         NSString *folder = [addons stringByAppendingPathComponent:pair[0]];
@@ -655,6 +652,10 @@ static void TestAddonHub(void) {
     TKAddonStore *hubStore = [manager valueForKey:@"_store"];
     assert([hubStore isKindOfClass:TKAddonStore.class]);
     assert(hubStore.records.count == 4);
+    // The count above the list is the list's own, and a title's in-game colour is not printed.
+    assert([[manager tableView:manager.tableView cellForRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0]]
+               .textLabel.text hasPrefix:@"4 "]);
+    assert([[hubStore.records valueForKey:@"name"] containsObject:@"Found On Disk"]);
     for (NSString *identifier in @[@"wow.addons.tabs", @"wow.addons.group.create",
                                    @"wow.addons.myaddons.sort", @"wow.addons.myaddons.filter",
                                    @"wow.addons.selectAll", @"wow.addons.clearSelection",
@@ -783,7 +784,7 @@ static void TestAddonHub(void) {
     ];
     for (NSNumber *state in states) {
         [row configureWithRecord:apiRecord selected:NO selectable:YES
-                          state:(TKAddonUpdateState)state.integerValue detail:@"2.1" logo:nil];
+                          state:(TKAddonUpdateState)state.integerValue detail:@"2.1" size:nil logo:nil];
         UILabel *word = (UILabel *)Find(row, [@"wow.addons.state." stringByAppendingString:apiRecord.identifier]);
         assert(word != nil && word.text.length > 0);
         assert(![word.text hasPrefix:@"addons."]);
@@ -801,7 +802,7 @@ static void TestAddonHub(void) {
     }
     // An unlinked row's action is Link, and it says so.
     [row configureWithRecord:filesRecord selected:NO selectable:YES
-                      state:TKAddonUpdateStateUnlinked detail:@"2.1" logo:nil];
+                      state:TKAddonUpdateStateUnlinked detail:@"2.1" size:nil logo:nil];
     UIButton *link = (id)Find(row, [@"wow.addons.link." stringByAppendingString:filesRecord.identifier]);
     assert(link != nil && [ButtonTitle(link) isEqual:@"Link"] && link.enabled);
 
@@ -814,12 +815,12 @@ static void TestAddonHub(void) {
     withArtwork[@"logo"] = @"https://media.forgecdn.net/avatars/thumbnails/109/996/256/256/example.png";
     apiRecord.provider = withArtwork;
     [row configureWithRecord:apiRecord selected:NO selectable:YES
-                      state:TKAddonUpdateStateUpToDate detail:@"2.1"
+                      state:TKAddonUpdateStateUpToDate detail:@"2.1" size:nil
                        logo:apiRecord.provider[@"logo"]];
     assert(Find(row, withArtwork[@"logo"]) != nil);
     // A package with no artwork keeps the neutral placeholder rather than borrowing one.
     [row configureWithRecord:filesRecord selected:NO selectable:YES
-                      state:TKAddonUpdateStateUpToDate detail:@"2.1" logo:nil];
+                      state:TKAddonUpdateStateUpToDate detail:@"2.1" size:nil logo:nil];
     assert(Find(row, withArtwork[@"logo"]) == nil);
 
     // --- 5b. the destructive action is explained before it is offered, and removing is a
@@ -852,11 +853,12 @@ static void TestAddonHub(void) {
     assert([ownedTitles containsObject:WKLocalized(@"addons.pin")]);
     assert([ownedTitles containsObject:WKLocalized(@"addons.link.title")]);
     assert([ownedTitles containsObject:WKLocalized(@"addons.remove")]);
-    NSMutableSet<NSString *> *downloading = [manager valueForKey:@"_downloadingPackages"];
-    [downloading addObject:apiRecord.uuid];
+    NSString *jobKey = [NSString stringWithFormat:@"project:%@", apiRecord.provider[TKAddonProviderProjectID]];
+    [TKAddonInstallQueue.shared addKey:jobKey name:@"Fixture" size:0 details:nil
+        prepare:^(TKAddonJobRequest found) { (void)found; } install:^BOOL(NSURL *archive, NSError **error) { (void)archive; (void)error; return NO; } completion:nil];
     assert([manager updateResultForRecord:apiRecord] == TKAddonUpdateResultDownloading);
     [manager startRowActionForRecord:apiRecord];
-    assert(![[manager valueForKey:@"_downloadingPackages"] containsObject:apiRecord.uuid]);
+    assert(![TKAddonInstallQueue.shared jobForKey:jobKey]);
     assert([manager updateResultForRecord:apiRecord] != TKAddonUpdateResultDownloading);
 
     // The other two sheets the page offers, built here so the fixture and the device self-test
@@ -1056,6 +1058,8 @@ static void TestAddonHub(void) {
 // The project cell is private to AddonManager.m; the fixture builds one by
 // class name and calls its configuration method, so declare it here.
 @interface UITableViewCell (TKAddonProjectCellProbe)
+- (void)showJob:(TKAddonInstallJob *)job;
+- (void)configureWithColumns:(NSUInteger)columns compact:(BOOL)compact;
 - (void)configureWithProject:(NSDictionary *)project file:(NSDictionary *)file
                         rank:(NSString *)rank columns:(NSUInteger)columns
                  gameVersion:(NSString *)gameVersion compact:(BOOL)compact;
@@ -1322,6 +1326,27 @@ static void TestIPadM5RenderProfile(void) {
     assert([((UILabel *)Find(cell,@"wow.addons.value.category")).text isEqual:@"Boss Encounters"]);
     assert([((UILabel *)Find(cell,@"wow.addons.value.game version")).text isEqual:@"1.60.1"]);
     assert([((UILabel *)Find(cell,@"wow.addons.value.author")).text isEqual:@"Terciob"]);
+    // The size is CurseForge's own, and a dash when it gives none.
+    assert([((UILabel *)Find(cell,@"wow.addons.value.size")).text isEqual:@"—"]);
+    NSMutableDictionary *sizedFile=[probeFile mutableCopy]; sizedFile[@"fileLength"]=@729000000;
+    [cell configureWithProject:probeProject file:sizedFile rank:@"1" columns:0x7f gameVersion:@"1.60.1" compact:YES];
+    assert([((UILabel *)Find(cell,@"wow.addons.value.size")).text isEqual:[NSByteCountFormatter stringFromByteCount:729000000 countStyle:NSByteCountFormatterCountStyleFile]]);
+    assert(!Find(cell,@"wow.addons.value.size").hidden && Find(cell,@"wow.addons.value.game version").hidden);
+    // A running install takes the button's place and says how far it is; a failed one gives the
+    // button back, and so does the next use of the row.
+    TKAddonInstallJob *ringJob=[TKAddonInstallJob new];
+    [ringJob setValue:@"project:61284" forKey:@"key"]; [ringJob setValue:@"Details!" forKey:@"name"];
+    [ringJob setValue:@(TKAddonJobDownloading) forKey:@"state"];
+    [ringJob setValue:@306000000 forKey:@"received"]; [ringJob setValue:@729000000 forKey:@"size"];
+    [cell showJob:ringJob];
+    UIView *ring=Find(cell,@"wow.addons.stop.project:61284"), *installButton=Find(cell,@"wow.addons.project.61284.install");
+    assert(ring && !ring.hidden && installButton.hidden);
+    assert([((UILabel *)Find(cell,@"wow.addons.file")).text isEqual:WKLocalizedFormat(@"addons.job.downloading",
+        [NSByteCountFormatter stringFromByteCount:306000000 countStyle:NSByteCountFormatterCountStyleFile],
+        [NSByteCountFormatter stringFromByteCount:729000000 countStyle:NSByteCountFormatterCountStyleFile])]);
+    [ringJob setValue:@(TKAddonJobFailed) forKey:@"state"];
+    [cell showJob:ringJob];
+    assert(ring.hidden && !installButton.hidden);
     // Provider responses may explicitly send `logo: null`. Rendering a Browse row must treat
     // that as no artwork, not subscript NSNull and abort the entire launcher.
     NSMutableDictionary *nullLogoProject=[probeProject mutableCopy];
@@ -1345,6 +1370,21 @@ static void TestIPadM5RenderProfile(void) {
     // *regular* for a form sheet on an iPad however narrow the sheet is. A portrait sheet is
     // about 540 points wide while the seven columns ask for 586 before the project's name gets
     // any room, so the row ran off the end of the list.
+    // Each heading stands over its own column, from a narrow page to a wide one.
+    for (NSNumber *width in @[@390.0, @936.0, @1100.0]) {
+        BOOL compact=TKAddonRowsAreCompact(width.doubleValue);
+        UIView *headings=[[NSClassFromString(@"TKAddonColumnsHeaderView") alloc] initWithFrame:CGRectMake(0,0,width.doubleValue,22)];
+        [(id)headings configureWithColumns:0x7f compact:compact];
+        [cell configureWithProject:probeProject file:probeFile rank:@"1" columns:0x7f gameVersion:@"1.60.1" compact:compact];
+        cell.frame=CGRectMake(0,0,width.doubleValue,64);
+        [headings layoutIfNeeded]; [cell layoutIfNeeded];
+        NSDictionary<NSNumber *, UILabel *> *titles=[headings valueForKey:@"_labels"], *values=[cell valueForKey:@"_valueLabels"];
+        for (NSNumber *column in titles) {
+            assert(titles[column].hidden==values[column].hidden);
+            if (titles[column].hidden) continue;
+            assert(fabs([titles[column] convertPoint:CGPointZero toView:headings].x-[values[column] convertPoint:CGPointZero toView:cell].x)<0.5);
+        }
+    }
     // --- the row's own Install action, and what it says in each state
     [cell configureWithProject:probeProject file:probeFile rank:@"1" columns:0x3f
                        gameVersion:@"1.60.1" compact:NO installState:TKAddonInstallStateIdle];
@@ -1855,6 +1895,46 @@ static void TestIPadM5RenderProfile(void) {
     for (UIAlertAction *action in sheet.actions) if ([action.title isEqual:title]) return action;
     return nil;
 }
+- (UIAlertAction *)accountRowIn:(UIAlertController *)sheet {
+    for (UIAlertAction *action in sheet.actions) if ([action.title hasPrefix:@"WoW account: "]) return action;
+    return nil;
+}
+// The WoW account: offered only when the game has listed several, asked by default, and the
+// choice is forgotten with the rest of the sign-in data.
+- (void)checkGameAccount {
+    NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+    NSString *config=[fixture.directory stringByAppendingPathComponent:@"WTF/Config.wtf"];
+    NSData *before=[NSData dataWithContentsOfFile:config];
+    [defaults removeObjectForKey:@"WoWBrowserLoginGameAccount"];
+    [defaults setBool:YES forKey:@"WoWBrowserLogin"];
+    WriteFile(config, @"SET accountList \"!WoW1|\"\n");
+    UIAlertController *sheet=[self openLoginSheet];
+    assert(![self accountRowIn:sheet]);
+    [self.controller dismissViewControllerAnimated:NO completion:nil];
+    assert(PumpUntil(^{ return (BOOL)(self.controller.presentedViewController==nil); }, 20.0));
+    WriteFile(config, @"SET accountList \"WoW1|!WoW2|\"\n");
+    sheet=[self openLoginSheet];
+    UIAlertAction *row=[self accountRowIn:sheet];
+    assert([row.title isEqual:@"WoW account: Ask every time"]);
+    [self runAndDismiss:row];
+    UIAlertController *choice=WaitForSheetTitled(self.controller, @"WoW account", 20.0);
+    assert(choice && choice.actions.count==4 && CancelActions(choice)==1);
+    assert([self action:@"✓ Ask every time" in:choice] && [self action:@"WoW1" in:choice]);
+    [self runAndDismiss:[self action:@"WoW2" in:choice]];
+    assert([[defaults stringForKey:@"WoWBrowserLoginGameAccount"] isEqual:@"WoW2"]);
+    sheet=[self openLoginSheet];
+    row=[self accountRowIn:sheet];
+    assert([row.title isEqual:@"WoW account: WoW2"]);
+    [self runAndDismiss:row];
+    choice=WaitForSheetTitled(self.controller, @"WoW account", 20.0);
+    assert([self action:@"✓ WoW2" in:choice]);
+    [self runAndDismiss:[self action:@"Ask every time" in:choice]];
+    assert(![defaults objectForKey:@"WoWBrowserLoginGameAccount"]);
+    if (before) [before writeToFile:config atomically:YES];
+    else [NSFileManager.defaultManager removeItemAtPath:config error:nil];
+    [defaults setBool:NO forKey:@"WoWBrowserLogin"];
+    NSLog(@"GAME_ACCOUNT: offered for several accounts, asked by default, chosen and taken back");
+}
 // Stay signed in: offered only with experimental login on, confirmed before it turns on, and a
 // kept session is never used without Face ID or the passcode. The simulator has neither, so Play
 // must leave the game unstarted and show no browser, visible or hidden.
@@ -2112,7 +2192,21 @@ static void TestIPadM5RenderProfile(void) {
             return @{@"release":@"1.0.4", @"folder":@"WolkaraRoue", @"files":@35,
                      @"sha256":@"99d84c1054c1c2c8da878cde7271d55e81c9a220acaa1d413b3e8c0286e468e6"};
         };
+        // Example add-ons for the picture. Two titles carry the game's colour codes, as real ones do.
+        NSString *directory = [manager valueForKey:@"addOnsDirectory"];
+        NSArray<NSArray<NSString *> *> *examples = @[
+            @[@"ExampleBags", @"Example Bags", @"1.4.0"],
+            @[@"ExampleQuests", @"Example |cff66ccffQuest Helper|r", @"3.1.2"],
+            @[@"ExampleVoice", @"|cffb48cffExample Voice Pack|r", @"2.0"]];
+        for (NSArray<NSString *> *example in examples)
+            WriteFile([directory stringByAppendingPathComponent:[NSString stringWithFormat:@"%@/%@.toc", example[0], example[0]]],
+                      [NSString stringWithFormat:@"## Title: %@\n## Version: %@\n## Interface: 16001\n", example[1], example[2]]);
+        [manager reloadAddons];
+        Pump(0.4);
         [self capture:@"guide-addons-myaddons.png"];
+        for (NSArray<NSString *> *example in examples)
+            [NSFileManager.defaultManager removeItemAtPath:[directory stringByAppendingPathComponent:example[0]] error:NULL];
+        [manager reloadAddons];
         for (NSNumber *tab in @[@(TKAddonHubTabBundled), @(TKAddonHubTabDiscover), @(TKAddonHubTabBrowse)]) {
             [manager selectTab:tab.integerValue];
             Pump(0.8);
@@ -2121,6 +2215,7 @@ static void TestIPadM5RenderProfile(void) {
                 [self capture:names[tab.integerValue]];
             }
         }
+        [self captureAddonProgress:manager];
     }
     [self dismissPresented];
 
@@ -2134,6 +2229,24 @@ static void TestIPadM5RenderProfile(void) {
     puts("WoW UIKit GUIDE: done");
     fflush(stdout);
     exit(0);
+}
+// Four example add-ons that never leave their place: two downloading, one installing, one waiting.
+- (void)captureAddonProgress:(TKWoWAddonManagerViewController *)manager {
+    TKAddonInstallQueue *queue=TKAddonInstallQueue.shared;
+    for (NSArray *example in @[@[@"Example Voice Pack",@729000000], @[@"Example Maps",@48200000], @[@"Example Quest Helper",@9400000], @[@"Example Bags",@1300000]])
+        [queue addKey:example[0] name:example[0] size:[example[1] longLongValue] details:nil prepare:^(TKAddonJobRequest found) { (void)found; }
+              install:^BOOL(NSURL *archive, NSError **error) { (void)archive; (void)error; return NO; } completion:nil];
+    NSArray<TKAddonInstallJob *> *jobs=queue.jobs;
+    [jobs[0] setValue:@401000000 forKey:@"received"];
+    [jobs[1] setValue:@11600000 forKey:@"received"];
+    NSProgress *half=[NSProgress discreteProgressWithTotalUnitCount:2]; half.completedUnitCount=1;
+    [jobs[2] setValue:half forKey:@"progress"];
+    [jobs[2] setValue:@(TKAddonJobInstalling) forKey:@"state"];
+    [manager selectTab:TKAddonHubTabMyAddOns];
+    Pump(0.8);
+    [self capture:@"guide-addons-progress.png"];
+    [jobs[2] setValue:@(TKAddonJobWaiting) forKey:@"state"];
+    [queue stopAll];
 }
 - (void)captureNestedPreference:(NSString *)title name:(NSString *)name {
     [self presentRow:@"wow.preferences"];
@@ -3656,6 +3769,7 @@ static NSArray<NSString *> *VisibleTexts(UIView *view) {
         assert(item.target != nil && item.action != NULL);
     // Last, after every reviewed picture: opening the login row's sheet leaves that row
     // crossfading through the next state change, which no baseline should have to carry.
+    [self checkGameAccount];
     [self checkStaySignedIn];
 
     puts("WoW UIKit PASS: automatic check/update, offline retry, edition race, background cancellation, verified launch, inline preparation/failure/session end, no duplicate launches and bundled licenses; home page headings, rows, order, identifiers, labels, enabled states and the recommendation row; the Launcher Manager card (Automatic, iPadOS and iOS on Duo, each resolved from the stored choice, persisted, and no package moved by a switch) and the bundled-package page it opens; backup, confirmed reset, gamepad config (the stored choice, one GamePadEnable assignment, the client's own GamePad settings untouched), folder picker and restore flow; device profile (automatic, preview and the way back), render profile with the quality a device was measured at, no game-file write from either; Battery Saver Mode and the options page it owns - both choices, what Automatic means, that the choices are remembered with the mode off, that neither is in force until the launch snapshot is taken, and that off installs nothing; the app language as a setting of its own (config ownership and migration, the row, immediate German and immediate English, no raw keys, the one-time German game-language offer through the validated locale writer, and German at the largest text size); and every control on the home page pressed - the edition sheet, download preferences and its Region sub-sheet, the app language row, all three add-on rows, the add-on folder browser, the permissions row, both voice pages and the dictation test, all nine Performance rows, the gamepad switch and the Battery Saver options page, the primary button, the Diagnostics button, and both navigation items; Stay signed in (offered only with experimental login, confirmed first, no start and no browser without Face ID or the passcode, and removed when turned off).");

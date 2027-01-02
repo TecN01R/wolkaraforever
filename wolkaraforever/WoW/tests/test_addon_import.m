@@ -95,6 +95,43 @@ int TestRealAddonImport(const char *fixtures, const char *temporary) {
         CHECK([multiRecord.name isEqual:@"Forever name"] && [multiRecord.version isEqual:@"forever"], "the active Forever manifest supplies add-on metadata");
         CHECK([multiRecord.compatibility isEqual:@"verified"], "all multi-client manifests retain compatibility metadata");
 
+        // --- a title's in-game markup is not part of the name shown here
+        NSDictionary<NSString *, NSString *> *titles = @{
+            @"Plain Name": @"Plain Name",
+            @"|cffb48cffSpoken|r": @"Spoken",
+            @"Interface mobile |cff66ccff(WolkaraForever)|r": @"Interface mobile (WolkaraForever)",
+            @"|CFFFF0000Red|R": @"Red",
+            @"|cnNORMAL_FONT_COLOR:Named|r": @"Named",
+            @"|TInterface\\Icons\\Temp:16|t Icon": @"Icon",
+            @"Left |A:atlas:16:16|a Right": @"Left Right",
+            @"|Hitem:1|hLink|h": @"Link",
+            @"A || B": @"A | B",
+            @"||cffb48cffKept": @"|cffb48cffKept",
+            @"A | B": @"A | B",
+            @"|cffzz": @"|cffzz",
+        };
+        for (NSString *title in titles)
+            CHECK([TKAddonPlainTitle(title) isEqual:titles[title]], title.UTF8String);
+        CHECK(TKAddonPlainTitle(@"|cffb48cff|r") == nil && TKAddonPlainTitle(nil) == nil, "a title of markup alone is no title");
+        NSString *colouredRoot = [root stringByAppendingPathComponent:@"Coloured/Interface/AddOns"];
+        for (NSString *folder in @[@"Spoken", @"OnlyMarkup"])
+            CHECK([fm createDirectoryAtPath:[colouredRoot stringByAppendingPathComponent:folder]
+                    withIntermediateDirectories:YES attributes:nil error:&error], "create a coloured add-on");
+        CHECK([@"## Title: |cffb48cffSpoken|r\n" writeToFile:[colouredRoot stringByAppendingPathComponent:@"Spoken/Spoken.toc"]
+                atomically:YES encoding:NSUTF8StringEncoding error:&error], "with a coloured title");
+        CHECK([@"## Title: |cffb48cff|r\n" writeToFile:[colouredRoot stringByAppendingPathComponent:@"OnlyMarkup/OnlyMarkup.toc"]
+                atomically:YES encoding:NSUTF8StringEncoding error:&error], "and one with nothing but markup");
+        CHECK([@"{\"format\":3,\"revision\":1,\"packages\":[{\"identifier\":\"Off\",\"uuid\":\"off\","
+                "\"name\":\"|cffb48cffOff|r\",\"version\":\"1\",\"source\":\"zip\",\"folders\":[\"Off\"],"
+                "\"pinned\":false,\"disabled\":true}]}"
+                writeToFile:[colouredRoot stringByAppendingPathComponent:@".wolkaraforever-addons.json"]
+                atomically:YES encoding:NSUTF8StringEncoding error:&error], "and a disabled package recorded with its markup");
+        TKAddonStore *coloured = [[TKAddonStore alloc] initWithAddOnsDirectory:colouredRoot product:@"wowf" gameVersion:@"1.60.1"];
+        NSMutableDictionary<NSString *, NSString *> *shown = [NSMutableDictionary dictionary];
+        for (TKAddonRecord *record in coloured.records) shown[record.identifier] = record.name;
+        NSDictionary *expected = @{ @"Spoken": @"Spoken", @"OnlyMarkup": @"OnlyMarkup", @"Off": @"Off" };
+        CHECK([shown isEqual:expected], "installed and disabled add-ons are listed by their plain names");
+
         // --- a pinned package is not updated, and unpinning restores the ability
         CHECK([store setPinned:YES record:owned error:&error], "pin the package");
         // Each mutation reloads, so the object to pass on is the one the store is holding now.
@@ -143,30 +180,6 @@ int TestRealAddonImport(const char *fixtures, const char *temporary) {
         unsafe.folders = @[@".."];
         unsafe.managed = NO;
         CHECK(![store removeRecord:unsafe error:&error], "refuse an existing-package removal outside AddOns");
-
-        // --- a manifest larger than the hub's 256 KiB reading window. QuestieDB keeps its whole
-        // database in its .toc files, 12 to 55 MB each, and those used to be skipped: the import
-        // left the folder out without a word, and Questie loaded without its database.
-        NSString *largeRoot = [root stringByAppendingPathComponent:@"Large/Interface/AddOns"];
-        CHECK([fm createDirectoryAtPath:largeRoot withIntermediateDirectories:YES attributes:nil error:&error], "create the large-manifest sandbox");
-        TKAddonStore *large = [[TKAddonStore alloc] initWithAddOnsDirectory:largeRoot product:@"wowf" gameVersion:@"1.60.1"];
-        NSURL *largeZip = [NSURL fileURLWithPath:[[NSString stringWithUTF8String:fixtures] stringByAppendingPathComponent:@"large-manifest.zip"]];
-        CHECK([large importZIPAtURL:largeZip error:&error], "an archive with a large manifest imports");
-        TKAddonRecord *bundle = ManagedRecord(large);
-        CHECK([bundle.folders isEqual:(@[@"Fixture", @"FixtureDB"])], "with every folder it carries, the large-manifest one included");
-        NSString *largeToc = [largeRoot stringByAppendingPathComponent:@"FixtureDB/FixtureDB_Forever.toc"];
-        CHECK([fm fileExistsAtPath:largeToc], "and that folder is installed");
-        TKAddonRecord *database = nil;
-        for (TKAddonRecord *record in large.records) if ([record.identifier isEqual:@"FixtureDB"]) database = record;
-        CHECK(database != nil, "the list shows the large-manifest folder");
-        CHECK([database.name isEqual:@"Fixture Database"] && [database.version isEqual:@"2"],
-              "from its Forever manifest, though no manifest is named after the folder");
-        CHECK([database.author isEqual:@"Zoë"], "decoded as UTF-8: the window was cut at a line end, not inside a character");
-        CHECK([database.compatibility isEqual:@"verified"], "and is verified for Forever");
-        NSString *window = TKAddonReadTOCText(largeToc);
-        CHECK([window hasSuffix:@"\n"] && [window lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= 256 * 1024,
-              "only whole lines inside the window are read");
-        CHECK([fm removeItemAtPath:[large valueForKey:@"support"] error:&error], "remove the large-manifest support folder");
 
         // --- format 1 and format 2 -> format 3 migration, and recovery from an interrupted one
         NSString *legacyRoot = [root stringByAppendingPathComponent:@"Legacy/Interface/AddOns"];
@@ -397,9 +410,81 @@ int TestLargeTOCImport(const char *fixtures, const char *temporary) {
         CHECK([pack.compatibility isEqual:@"verified"], "the head's interface line is read");
         CHECK([store removeRecord:pack error:&error], "remove it");
         CHECK(![fm fileExistsAtPath:dbTOC], "and removal takes the big-TOC folder too");
+        NSURL *multi = [NSURL fileURLWithPath:[fixtureRoot stringByAppendingPathComponent:@"multi.zip"]];
+        NSURL *next = [NSURL fileURLWithPath:[fixtureRoot stringByAppendingPathComponent:@"multi-next.zip"]];
+        CHECK([store importZIPAtURL:multi error:&error], "import a multi-folder ZIP");
+        CHECK(store.records.count == 1 && store.records.firstObject.folders.count == 2 &&
+              store.records.firstObject.managed, "both folders belong to one managed record");
+        CHECK([store setDisabled:YES record:store.records.firstObject error:&error], "disable both folders");
+        CHECK(![fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"GuideData"]], "both folders are disabled");
+        CHECK([store setDisabled:NO record:store.records.firstObject error:&error], "restore both folders");
+        NSArray *conflicts = [store replacementFoldersForZIPAtURL:next error:&error];
+        CHECK([conflicts isEqual:@[@"Guide"]], "preview identifies the exact replacement");
+        CHECK(![store importZIPAtURL:next replacingFolders:@[] error:&error], "unconfirmed replacement refused");
+        CHECK([fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"Guide/old.lua"]], "refusal preserves old files");
+        CHECK([store importZIPAtURL:next replacingFolders:conflicts error:&error], "confirmed replacement succeeds");
+        CHECK([fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"Guide/new.lua"]] &&
+              ![fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"Guide/old.lua"]], "replacement replaces the folder");
+        CHECK([fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"GuideData/data.lua"]], "unrelated folder survives");
+        CHECK(store.records.count == 2, "remaining and new packages are independently managed");
+        for (TKAddonRecord *record in store.records) CHECK(record.managed, "no orphaned unmanaged folder");
+        while (store.records.count) CHECK([store removeRecord:store.records.firstObject error:&error], "remove each package");
         NSURL *utf8 = [NSURL fileURLWithPath:[fixtureRoot stringByAppendingPathComponent:@"big-toc-utf8.zip"]];
         CHECK([store importZIPAtURL:utf8 error:&error], "a big TOC whose head ends inside a UTF-8 character imports");
         CHECK([ManagedRecord(store).name isEqual:@"Caf\u00e9 Data"], "its title is read as UTF-8, not Latin-1");
     }
     return 0;
+}
+
+// Compare the installed tree to a separately extracted official release.
+static BOOL SameReleaseTree(NSString *source, NSString *destination) {
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSUInteger files=0;
+    for (NSString *relative in [fm enumeratorAtPath:source]) {
+        NSString *a=[source stringByAppendingPathComponent:relative];
+        NSString *b=[destination stringByAppendingPathComponent:relative];
+        BOOL directory=NO, other=NO;
+        if (![fm fileExistsAtPath:a isDirectory:&directory] ||
+            ![fm fileExistsAtPath:b isDirectory:&other] || directory!=other) return NO;
+        if (!directory) {
+            NSData *bytes=[NSData dataWithContentsOfFile:a options:NSDataReadingMappedIfSafe error:NULL];
+            if (!bytes || ![bytes isEqual:[NSData dataWithContentsOfFile:b options:NSDataReadingMappedIfSafe error:NULL]]) return NO;
+            files++;
+        }
+    }
+    return files>0 && [[fm subpathsAtPath:source] count]==[[fm subpathsAtPath:destination] count];
+}
+int TestRealReleaseImport(const char *assets, const char *expected, const char *temporary) {
+    @autoreleasepool {
+        NSString *input=@(assets), *reference=@(expected);
+        NSString *directory=[@(temporary) stringByAppendingPathComponent:@"Game/Interface/AddOns"];
+        NSFileManager *fm=NSFileManager.defaultManager;
+        NSError *error=nil;
+        CHECK([fm createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&error],"create real release sandbox");
+        TKAddonStore *store=[[TKAddonStore alloc] initWithAddOnsDirectory:directory product:@"wowf" gameVersion:@"1.60.1"];
+        NSURL *old=[NSURL fileURLWithPath:[input stringByAppendingPathComponent:@"AdiBags-v1.10.28.zip"]];
+        NSURL *next=[NSURL fileURLWithPath:[input stringByAppendingPathComponent:@"AdiBags-v1.10.29.zip"]];
+        CHECK([store importZIPAtURL:old error:&error],"install official AdiBags 1.10.28");
+        CHECK(store.records.count==1 && store.records.firstObject.folders.count==2,"track both actual folders as one package");
+        NSData *before=[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"AdiBags/AdiBags.toc"]];
+        NSArray *conflicts=[store replacementFoldersForZIPAtURL:next error:&error];
+        CHECK(conflicts.count==2,"detect both existing folders");
+        CHECK(![store importZIPAtURL:next replacingFolders:@[] error:&error],"refuse unconfirmed overwrite");
+        CHECK(before && [before isEqual:[NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"AdiBags/AdiBags.toc"]]],"refusal preserves original bytes");
+        CHECK([store importZIPAtURL:next replacingFolders:conflicts error:&error],"replace with official AdiBags 1.10.29");
+        for (NSString *folder in @[@"AdiBags",@"AdiBags_Config"])
+            CHECK(SameReleaseTree([reference stringByAppendingPathComponent:folder],[directory stringByAppendingPathComponent:folder]),"installed files match release byte for byte");
+        CHECK(store.records.count==1 && store.records.firstObject.managed,"replacement remains managed");
+        CHECK([store setDisabled:YES record:store.records.firstObject error:&error],"disable actual package");
+        CHECK(![fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"AdiBags"]] &&
+              ![fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"AdiBags_Config"]],"both folders disabled");
+        CHECK([store setDisabled:NO record:store.records.firstObject error:&error],"restore actual package");
+        for (NSString *folder in @[@"AdiBags",@"AdiBags_Config"])
+            CHECK(SameReleaseTree([reference stringByAppendingPathComponent:folder],[directory stringByAppendingPathComponent:folder]),"restored files match release");
+        CHECK([store removeRecord:store.records.firstObject error:&error],"remove actual package");
+        CHECK(![fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"AdiBags"]] &&
+              ![fm fileExistsAtPath:[directory stringByAppendingPathComponent:@"AdiBags_Config"]],"both folders removed");
+        puts("REAL RELEASE IMPORT PASS: AdiBags 1.10.28 -> 1.10.29, file contents, disable, restore, remove");
+        return 0;
+    }
 }
